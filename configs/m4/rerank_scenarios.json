@@ -1,0 +1,341 @@
+{
+  "synthetic": true,
+  "note": "Synthetic items, outfits, scores and feedback. For checking behavior only; not real users.",
+  "catalog": {
+    "catalog_version": "rerank-demo-v1",
+    "feature_schema_version": "demo-features-v1",
+    "items": {
+      "t_black": [
+        "category:top",
+        "color:black"
+      ],
+      "t_red": [
+        "category:top",
+        "color:red"
+      ],
+      "t_blue": [
+        "category:top",
+        "color:blue"
+      ],
+      "b_black": [
+        "category:bottom",
+        "color:black"
+      ],
+      "b_blue": [
+        "category:bottom",
+        "color:blue"
+      ],
+      "s_black": [
+        "category:footwear",
+        "color:black"
+      ],
+      "s_red": [
+        "category:footwear",
+        "color:red"
+      ]
+    },
+    "outfits": {
+      "o1": [
+        "t_black",
+        "b_black",
+        "s_black"
+      ],
+      "o2": [
+        "t_blue",
+        "b_blue",
+        "s_black"
+      ],
+      "o3": [
+        "t_black",
+        "b_blue",
+        "s_black"
+      ],
+      "o4": [
+        "t_blue",
+        "b_black",
+        "s_red"
+      ],
+      "o5": [
+        "t_red",
+        "b_black",
+        "s_red"
+      ],
+      "o6": [
+        "t_red",
+        "b_blue",
+        "s_red"
+      ]
+    }
+  },
+  "candidates": [
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o1",
+      "item_ids": [
+        "t_black",
+        "b_black",
+        "s_black"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.9,
+      "rank": 1,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    },
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o2",
+      "item_ids": [
+        "t_blue",
+        "b_blue",
+        "s_black"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.85,
+      "rank": 2,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    },
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o3",
+      "item_ids": [
+        "t_black",
+        "b_blue",
+        "s_black"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.8,
+      "rank": 3,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    },
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o4",
+      "item_ids": [
+        "t_blue",
+        "b_black",
+        "s_red"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.75,
+      "rank": 4,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    },
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o5",
+      "item_ids": [
+        "t_red",
+        "b_black",
+        "s_red"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.7,
+      "rank": 5,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    },
+    {
+      "schema_version": "wardiq.outfit.v1",
+      "outfit_id": "o6",
+      "item_ids": [
+        "t_red",
+        "b_blue",
+        "s_red"
+      ],
+      "structurally_valid": true,
+      "rejection_reasons": [],
+      "pairwise_scores": [],
+      "ocs": 0.65,
+      "rank": 6,
+      "provenance": {
+        "code_revision": "synthetic",
+        "config_ref": "synthetic",
+        "model_version": "synthetic",
+        "cache_version": "synthetic"
+      }
+    }
+  ],
+  "users": [
+    {
+      "user_id": "likes_red",
+      "events": [
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red-1",
+          "user_id": "likes_red",
+          "target_type": "item",
+          "target_id": "t_red",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:00:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red-2",
+          "user_id": "likes_red",
+          "target_type": "item",
+          "target_id": "s_red",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:01:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red-3",
+          "user_id": "likes_red",
+          "target_type": "item",
+          "target_id": "t_black",
+          "action": "dislike",
+          "occurred_at": "2026-11-16T10:02:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red-4",
+          "user_id": "likes_red",
+          "target_type": "item",
+          "target_id": "s_black",
+          "action": "dislike",
+          "occurred_at": "2026-11-16T10:03:00Z",
+          "source": "synthetic"
+        }
+      ]
+    },
+    {
+      "user_id": "likes_black",
+      "events": [
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_black-1",
+          "user_id": "likes_black",
+          "target_type": "item",
+          "target_id": "t_black",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:00:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_black-2",
+          "user_id": "likes_black",
+          "target_type": "item",
+          "target_id": "b_black",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:01:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_black-3",
+          "user_id": "likes_black",
+          "target_type": "item",
+          "target_id": "s_black",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:02:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_black-4",
+          "user_id": "likes_black",
+          "target_type": "item",
+          "target_id": "t_red",
+          "action": "dislike",
+          "occurred_at": "2026-11-16T10:03:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_black-5",
+          "user_id": "likes_black",
+          "target_type": "item",
+          "target_id": "s_red",
+          "action": "dislike",
+          "occurred_at": "2026-11-16T10:04:00Z",
+          "source": "synthetic"
+        }
+      ]
+    },
+    {
+      "user_id": "cold_start",
+      "events": []
+    },
+    {
+      "user_id": "rainy_day_only",
+      "events": [],
+      "context_ref": "synthetic-rainy-day",
+      "context": {
+        "o1": 0.2,
+        "o2": 0.3,
+        "o3": 0.4,
+        "o4": 0.9,
+        "o5": 0.8,
+        "o6": 0.7
+      }
+    },
+    {
+      "user_id": "likes_red_partial_context",
+      "context_ref": "synthetic-partial",
+      "events": [
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red_partial_context-1",
+          "user_id": "likes_red_partial_context",
+          "target_type": "item",
+          "target_id": "t_red",
+          "action": "like",
+          "occurred_at": "2026-11-16T10:00:00Z",
+          "source": "synthetic"
+        },
+        {
+          "schema_version": "wardiq.feedback.v1",
+          "event_id": "likes_red_partial_context-2",
+          "user_id": "likes_red_partial_context",
+          "target_type": "item",
+          "target_id": "t_black",
+          "action": "dislike",
+          "occurred_at": "2026-11-16T10:01:00Z",
+          "source": "synthetic"
+        }
+      ],
+      "context": {
+        "o5": 0.9,
+        "o6": 0.1
+      }
+    }
+  ]
+}
