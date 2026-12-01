@@ -1,0 +1,8 @@
+[
+  {"candidate_id": "white_sneakers", "new_outfits": 18, "avg_ocs": 0.78, "preference": 0.7, "season": 0.8, "redundancy": 0.1},
+  {"candidate_id": "denim_jacket", "new_outfits": 9, "avg_ocs": 0.72, "preference": 0.55, "season": 0.4, "redundancy": 0.35},
+  {"candidate_id": "black_tee_again", "new_outfits": 0, "preference": 0.3, "season": 0.3, "redundancy": 1.0},
+  {"candidate_id": "cozy_cardigan", "new_outfits": 4, "avg_ocs": 0.55, "preference": 0.95, "season": 0.95, "redundancy": 0.2},
+  {"candidate_id": "linen_shirt_no_season", "new_outfits": 12, "avg_ocs": 0.66, "preference": 0.6, "season": null, "redundancy": 0.2},
+  {"candidate_id": "unknown_item"}
+]
