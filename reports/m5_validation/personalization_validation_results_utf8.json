@@ -1,0 +1,1090 @@
+{
+  "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+  "synthetic": true,
+  "users": [
+    {
+      "comparison": {
+        "biggest_moves": [
+          {
+            "context_score": null,
+            "final_score": 0.7666666666666667,
+            "generic_position": 6,
+            "new_rank": 1,
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "preference_score": 1.0
+          },
+          {
+            "context_score": null,
+            "final_score": 0.6000000000000001,
+            "generic_position": 1,
+            "new_rank": 5,
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "preference_score": 0.0
+          },
+          {
+            "context_score": null,
+            "final_score": 0.5333333333333333,
+            "generic_position": 3,
+            "new_rank": 6,
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "preference_score": 0.0
+          }
+        ],
+        "mean_absolute_rank_change": 3.0,
+        "outfits_carried_through_unranked": 0,
+        "outfits_reranked": 6,
+        "outfits_that_moved": 6,
+        "spearman_vs_generic": -0.8285714285714285,
+        "top_k_overlap": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.8
+        }
+      },
+      "personalized": [
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.7666666666666667,
+          "new_rank": 1,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_blue",
+              "s_red"
+            ],
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 6,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 1.0,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.688888888888889,
+          "new_rank": 2,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 5,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.6666666666666666,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.6666666666666667,
+          "new_rank": 3,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 4,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.5,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.65,
+          "new_rank": 4,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 2,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.25,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.6000000000000001,
+          "new_rank": 5,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_black",
+              "s_black"
+            ],
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 1,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.0,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.5333333333333333,
+          "new_rank": 6,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 3,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.0,
+          "profile_version": "5f06ffdf2ed286e8227f981180aafa0718ded7cf1531bb5b4d68cfd808eba101",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        }
+      ],
+      "user_id": "likes_red"
+    },
+    {
+      "comparison": {
+        "biggest_moves": [
+          {
+            "context_score": null,
+            "final_score": 0.8444444444444446,
+            "generic_position": 2,
+            "new_rank": 3,
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "preference_score": 0.8333333333333334
+          },
+          {
+            "context_score": null,
+            "final_score": 0.8666666666666668,
+            "generic_position": 3,
+            "new_rank": 2,
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "preference_score": 1.0
+          }
+        ],
+        "mean_absolute_rank_change": 0.3333333333333333,
+        "outfits_carried_through_unranked": 0,
+        "outfits_reranked": 6,
+        "outfits_that_moved": 2,
+        "spearman_vs_generic": 0.9428571428571428,
+        "top_k_overlap": {
+          "1": 1.0,
+          "3": 1.0,
+          "5": 1.0
+        }
+      },
+      "personalized": [
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.9333333333333335,
+          "new_rank": 1,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_black",
+              "s_black"
+            ],
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 1,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 1.0,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.8666666666666668,
+          "new_rank": 2,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 3,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 1.0,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.8444444444444446,
+          "new_rank": 3,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 2,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.8333333333333334,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.6666666666666667,
+          "new_rank": 4,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 4,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.5,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.5777777777777778,
+          "new_rank": 5,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 5,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.3333333333333333,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.5444444444444445,
+          "new_rank": 6,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_blue",
+              "s_red"
+            ],
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 6,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.3333333333333333,
+          "profile_version": "2bb39685aca4f92bff2f6132de91d7843df21a2e2fb797801edd4d0cc33d29a0",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        }
+      ],
+      "user_id": "likes_black"
+    },
+    {
+      "comparison": {
+        "biggest_moves": [],
+        "mean_absolute_rank_change": 0.0,
+        "outfits_carried_through_unranked": 0,
+        "outfits_reranked": 6,
+        "outfits_that_moved": 0,
+        "spearman_vs_generic": 1.0,
+        "top_k_overlap": {
+          "1": 1.0,
+          "3": 1.0,
+          "5": 1.0
+        }
+      },
+      "personalized": [
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.9,
+          "new_rank": 1,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_black",
+              "s_black"
+            ],
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 1,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.85,
+          "new_rank": 2,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 2,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.8,
+          "new_rank": 3,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 3,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.75,
+          "new_rank": 4,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 4,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.7,
+          "new_rank": 5,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 5,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "none",
+          "context_score": null,
+          "final_score": 0.65,
+          "new_rank": 6,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_blue",
+              "s_red"
+            ],
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 6,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "e045e9fc891de4c2ac31d1fe25bc8a8dd3114653bd1c1c33e14a276083f33e3f",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        }
+      ],
+      "user_id": "cold_start"
+    },
+    {
+      "comparison": {
+        "biggest_moves": [
+          {
+            "context_score": 0.4,
+            "final_score": 0.7428571428571429,
+            "generic_position": 3,
+            "new_rank": 4,
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "preference_score": null
+          },
+          {
+            "context_score": 0.9,
+            "final_score": 0.7714285714285714,
+            "generic_position": 4,
+            "new_rank": 3,
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "preference_score": null
+          }
+        ],
+        "mean_absolute_rank_change": 0.3333333333333333,
+        "outfits_carried_through_unranked": 0,
+        "outfits_reranked": 6,
+        "outfits_that_moved": 2,
+        "spearman_vs_generic": 0.9428571428571428,
+        "top_k_overlap": {
+          "1": 1.0,
+          "3": 0.6666666666666666,
+          "5": 1.0
+        }
+      },
+      "personalized": [
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.2,
+          "final_score": 0.8000000000000002,
+          "new_rank": 1,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_black",
+              "s_black"
+            ],
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 1,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.3,
+          "final_score": 0.7714285714285716,
+          "new_rank": 2,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 2,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.9,
+          "final_score": 0.7714285714285714,
+          "new_rank": 3,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 4,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.4,
+          "final_score": 0.7428571428571429,
+          "new_rank": 4,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 3,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.8,
+          "final_score": 0.7142857142857143,
+          "new_rank": 5,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 5,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-rainy-day",
+          "context_score": 0.7,
+          "final_score": 0.6571428571428573,
+          "new_rank": 6,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_blue",
+              "s_red"
+            ],
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 6,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": null,
+          "profile_version": "be94cc486a3ca12e7b0a640601863d92d0cb9a0994cd93965c22462116eac943",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        }
+      ],
+      "user_id": "rainy_day_only"
+    },
+    {
+      "comparison": {
+        "biggest_moves": [
+          {
+            "context_score": null,
+            "final_score": 0.6000000000000001,
+            "generic_position": 1,
+            "new_rank": 5,
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "preference_score": 0.0
+          },
+          {
+            "context_score": 0.9,
+            "final_score": 0.7100000000000001,
+            "generic_position": 5,
+            "new_rank": 1,
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "preference_score": 0.6666666666666666
+          },
+          {
+            "context_score": 0.1,
+            "final_score": 0.7000000000000001,
+            "generic_position": 6,
+            "new_rank": 2,
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "preference_score": 1.0
+          }
+        ],
+        "mean_absolute_rank_change": 3.0,
+        "outfits_carried_through_unranked": 0,
+        "outfits_reranked": 6,
+        "outfits_that_moved": 6,
+        "spearman_vs_generic": -0.7714285714285714,
+        "top_k_overlap": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.8
+        }
+      },
+      "personalized": [
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": 0.9,
+          "final_score": 0.7100000000000001,
+          "new_rank": 1,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.7,
+            "outfit_id": "o5",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 5,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.6666666666666666,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": 0.1,
+          "final_score": 0.7000000000000001,
+          "new_rank": 2,
+          "original": {
+            "item_ids": [
+              "t_red",
+              "b_blue",
+              "s_red"
+            ],
+            "ocs": 0.65,
+            "outfit_id": "o6",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 6,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 1.0,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": null,
+          "final_score": 0.6666666666666667,
+          "new_rank": 3,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_black",
+              "s_red"
+            ],
+            "ocs": 0.75,
+            "outfit_id": "o4",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 4,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.5,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": null,
+          "final_score": 0.65,
+          "new_rank": 4,
+          "original": {
+            "item_ids": [
+              "t_blue",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.85,
+            "outfit_id": "o2",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 2,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.25,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": null,
+          "final_score": 0.6000000000000001,
+          "new_rank": 5,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_black",
+              "s_black"
+            ],
+            "ocs": 0.9,
+            "outfit_id": "o1",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 1,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.0,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        },
+        {
+          "config_ref": "wardiq.rerank.v1:0.6/0.3/0.1",
+          "context_ref": "synthetic-partial",
+          "context_score": null,
+          "final_score": 0.5333333333333333,
+          "new_rank": 6,
+          "original": {
+            "item_ids": [
+              "t_black",
+              "b_blue",
+              "s_black"
+            ],
+            "ocs": 0.8,
+            "outfit_id": "o3",
+            "pairwise_scores": [],
+            "provenance": {
+              "cache_version": "synthetic",
+              "code_revision": "synthetic",
+              "config_ref": "synthetic",
+              "model_version": "synthetic"
+            },
+            "rank": 3,
+            "rejection_reasons": [],
+            "schema_version": "wardiq.outfit.v1",
+            "structurally_valid": true
+          },
+          "preference_score": 0.0,
+          "profile_version": "fc6508f0657b6dfb09f3f2f6cede954610cb001c6325ca36407e5a1d77b933d9",
+          "schema_version": "wardiq.personalized-outfit.v1"
+        }
+      ],
+      "user_id": "likes_red_partial_context"
+    }
+  ]
+}

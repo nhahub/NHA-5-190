@@ -1,0 +1,489 @@
+{
+  "task": "Validate personalization, context, and WUS behavior",
+  "repository": "https://github.com/nhahub/NHA-5-190",
+  "evidence_type": "repository code/config inspection plus synthetic validation",
+  "personalization": {
+    "config": "configs/m4/rerank_scenarios.json",
+    "config_synthetic": true,
+    "scenarios": {
+      "likes_red": {
+        "order": [
+          "o6",
+          "o5",
+          "o4",
+          "o2",
+          "o1",
+          "o3"
+        ],
+        "outfits_moved": 6,
+        "mean_absolute_rank_change": 3.0,
+        "spearman_vs_generic": -0.829
+      },
+      "likes_black": {
+        "order": [
+          "o1",
+          "o3",
+          "o2",
+          "o4",
+          "o5",
+          "o6"
+        ],
+        "outfits_moved": 2,
+        "mean_absolute_rank_change": 0.333,
+        "spearman_vs_generic": 0.943
+      },
+      "cold_start": {
+        "order": [
+          "o1",
+          "o2",
+          "o3",
+          "o4",
+          "o5",
+          "o6"
+        ],
+        "outfits_moved": 0,
+        "mean_absolute_rank_change": 0.0,
+        "spearman_vs_generic": 1.0
+      },
+      "rainy_day_only": {
+        "order": [
+          "o1",
+          "o2",
+          "o4",
+          "o3",
+          "o5",
+          "o6"
+        ],
+        "outfits_moved": 2,
+        "mean_absolute_rank_change": 0.333,
+        "spearman_vs_generic": 0.943
+      },
+      "likes_red_partial_context": {
+        "order": [
+          "o5",
+          "o6",
+          "o4",
+          "o2",
+          "o1",
+          "o3"
+        ],
+        "outfits_moved": 6,
+        "mean_absolute_rank_change": 3.0,
+        "spearman_vs_generic": -0.771
+      }
+    },
+    "interpretation": "Cold-start preserves generic M3 order; preference/context feedback changes rankings. Synthetic behavior check only."
+  },
+  "context": {
+    "implementation": "src/wardiq/personalization/context.py",
+    "supported_dimensions": [
+      "season",
+      "occasion",
+      "weather_condition",
+      "temperature_c",
+      "formality"
+    ],
+    "missing_dimension_policy": "exclude unavailable dimensions and renormalize weights over dimensions with evidence",
+    "no_evidence": "context_score=null; status=unavailable",
+    "unknown_context_fields": "raise ValueError('Unsupported context fields')",
+    "unsupported_values": "rejected",
+    "config_status": "provisional_pending_review",
+    "weights": {
+      "season": 1.0,
+      "occasion": 1.0,
+      "weather_condition": 1.0,
+      "temperature_c": 1.0,
+      "formality": 1.0
+    },
+    "limitation": "Current handoff does not provide validated season/formality predictions; other dimensions require validated sources."
+  },
+  "wus": {
+    "formula": "WUS = w_n*delta_n + w_c*avg_ocs + w_p*preference + w_se*season - w_r*redundancy",
+    "config_version": "0.1.0",
+    "config_status": "PROPOSED defaults, not tuned on data",
+    "weights": {
+      "delta_n": 0.3,
+      "avg_ocs": 0.3,
+      "preference": 0.2,
+      "season": 0.2,
+      "redundancy": 0.25
+    },
+    "delta_n_cap": 20,
+    "base_ranking": [
+      {
+        "rank": 1,
+        "candidate_id": "white_sneakers",
+        "wus": 0.779,
+        "improves": true,
+        "status": "complete",
+        "components": {
+          "delta_n": 0.9,
+          "avg_ocs": 0.78,
+          "preference": 0.7,
+          "season": 0.8,
+          "redundancy": 0.1
+        },
+        "contributions": {
+          "delta_n": 0.27,
+          "avg_ocs": 0.23399999999999999,
+          "preference": 0.13999999999999999,
+          "season": 0.16000000000000003,
+          "redundancy": -0.025
+        },
+        "missing": []
+      },
+      {
+        "rank": 2,
+        "candidate_id": "linen_shirt_no_season",
+        "wus": 0.5724999999999999,
+        "improves": true,
+        "status": "partial",
+        "components": {
+          "delta_n": 0.6,
+          "avg_ocs": 0.66,
+          "preference": 0.6,
+          "redundancy": 0.2
+        },
+        "contributions": {
+          "delta_n": 0.22499999999999995,
+          "avg_ocs": 0.24749999999999997,
+          "preference": 0.15,
+          "redundancy": -0.05
+        },
+        "missing": [
+          {
+            "component": "season",
+            "reason": "unavailable"
+          }
+        ]
+      },
+      {
+        "rank": 3,
+        "candidate_id": "cozy_cardigan",
+        "wus": 0.555,
+        "improves": true,
+        "status": "complete",
+        "components": {
+          "delta_n": 0.2,
+          "avg_ocs": 0.55,
+          "preference": 0.95,
+          "season": 0.95,
+          "redundancy": 0.2
+        },
+        "contributions": {
+          "delta_n": 0.06,
+          "avg_ocs": 0.165,
+          "preference": 0.19,
+          "season": 0.19,
+          "redundancy": -0.05
+        },
+        "missing": []
+      },
+      {
+        "rank": 4,
+        "candidate_id": "denim_jacket",
+        "wus": 0.4535,
+        "improves": true,
+        "status": "complete",
+        "components": {
+          "delta_n": 0.45,
+          "avg_ocs": 0.72,
+          "preference": 0.55,
+          "season": 0.4,
+          "redundancy": 0.35
+        },
+        "contributions": {
+          "delta_n": 0.135,
+          "avg_ocs": 0.216,
+          "preference": 0.11000000000000001,
+          "season": 0.08000000000000002,
+          "redundancy": -0.0875
+        },
+        "missing": []
+      },
+      {
+        "rank": 5,
+        "candidate_id": "black_tee_again",
+        "wus": -0.13,
+        "improves": false,
+        "status": "complete",
+        "components": {
+          "delta_n": 0.0,
+          "avg_ocs": 0.0,
+          "preference": 0.3,
+          "season": 0.3,
+          "redundancy": 1.0
+        },
+        "contributions": {
+          "delta_n": 0.0,
+          "avg_ocs": 0.0,
+          "preference": 0.06,
+          "season": 0.06,
+          "redundancy": -0.25
+        },
+        "missing": []
+      }
+    ],
+    "unscorable": [
+      {
+        "candidate_id": "unknown_item",
+        "wus": null,
+        "improves": null,
+        "status": "unscorable",
+        "components": {},
+        "contributions": {},
+        "missing": [
+          {
+            "component": "delta_n",
+            "reason": "unavailable"
+          },
+          {
+            "component": "avg_ocs",
+            "reason": "unavailable"
+          },
+          {
+            "component": "preference",
+            "reason": "unavailable"
+          },
+          {
+            "component": "season",
+            "reason": "unavailable"
+          },
+          {
+            "component": "redundancy",
+            "reason": "unavailable"
+          }
+        ]
+      }
+    ],
+    "sensitivity": [
+      {
+        "weight": "delta_n",
+        "factor": 0.5,
+        "order": [
+          "white_sneakers",
+          "cozy_cardigan",
+          "linen_shirt_no_season",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": true,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.17647058823529413,
+          "avg_ocs": 0.35294117647058826,
+          "preference": 0.23529411764705885,
+          "season": 0.23529411764705885,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "delta_n",
+        "factor": 1.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.391304347826087,
+          "avg_ocs": 0.2608695652173913,
+          "preference": 0.1739130434782609,
+          "season": 0.1739130434782609,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "avg_ocs",
+        "factor": 0.5,
+        "order": [
+          "white_sneakers",
+          "cozy_cardigan",
+          "linen_shirt_no_season",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": true,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.35294117647058826,
+          "avg_ocs": 0.17647058823529413,
+          "preference": 0.23529411764705885,
+          "season": 0.23529411764705885,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "avg_ocs",
+        "factor": 1.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.2608695652173913,
+          "avg_ocs": 0.391304347826087,
+          "preference": 0.1739130434782609,
+          "season": 0.1739130434782609,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "preference",
+        "factor": 0.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.3333333333333333,
+          "avg_ocs": 0.3333333333333333,
+          "preference": 0.11111111111111112,
+          "season": 0.22222222222222224,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "preference",
+        "factor": 1.5,
+        "order": [
+          "white_sneakers",
+          "cozy_cardigan",
+          "linen_shirt_no_season",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": true,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.2727272727272727,
+          "avg_ocs": 0.2727272727272727,
+          "preference": 0.27272727272727276,
+          "season": 0.18181818181818182,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "season",
+        "factor": 0.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.3333333333333333,
+          "avg_ocs": 0.3333333333333333,
+          "preference": 0.22222222222222224,
+          "season": 0.11111111111111112,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "season",
+        "factor": 1.5,
+        "order": [
+          "white_sneakers",
+          "cozy_cardigan",
+          "linen_shirt_no_season",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": true,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.2727272727272727,
+          "avg_ocs": 0.2727272727272727,
+          "preference": 0.18181818181818182,
+          "season": 0.27272727272727276,
+          "redundancy": 0.25
+        }
+      },
+      {
+        "weight": "redundancy",
+        "factor": 0.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.3,
+          "avg_ocs": 0.3,
+          "preference": 0.2,
+          "season": 0.2,
+          "redundancy": 0.125
+        }
+      },
+      {
+        "weight": "redundancy",
+        "factor": 1.5,
+        "order": [
+          "white_sneakers",
+          "linen_shirt_no_season",
+          "cozy_cardigan",
+          "denim_jacket",
+          "black_tee_again"
+        ],
+        "order_changed": false,
+        "top1_changed": false,
+        "weights_used": {
+          "delta_n": 0.3,
+          "avg_ocs": 0.3,
+          "preference": 0.2,
+          "season": 0.2,
+          "redundancy": 0.375
+        }
+      }
+    ],
+    "sensitivity_summary": {
+      "runs": 10,
+      "order_changed_runs": 4,
+      "top1_changed_runs": 0,
+      "top_item_stable": true,
+      "bottom_item_stable": true,
+      "middle_pair_swapped": true
+    },
+    "limitations": [
+      "Weights are proposed defaults, not approved or tuned.",
+      "delta_n cap of 20 is provisional.",
+      "Candidate values are hand-made synthetic examples, not real wardrobes.",
+      "Preference and season example values are synthetic."
+    ]
+  },
+  "integration": {
+    "implementation": "src/wardiq/personalization/wus_integration.py",
+    "gain_mapping": "raw incremental_useful_combinations count -> WUS new_outfits/delta_n input",
+    "season_mapping": "explicit season dimension score from ContextScorer, not aggregate context_score",
+    "context_mapping": "aggregate context_score retained separately in WardrobeUtility context field",
+    "missing_signals": "preference and season remain null when unavailable; no imputation",
+    "tested_contract_file": "tests/test_wus_integration.py"
+  },
+  "test_status": {
+    "prior_focused_validation": "25 focused checks were previously reported passing (21 rerank/gap tests plus 4 isolated context contract checks).",
+    "current_turn_execution": "Not rerun against a full local checkout in this turn; GitHub source was inspected and WUS sample was recalculated from the checked-in implementation/config/sample.",
+    "full_suite": "Previously blocked at collection by missing optional dependency pyarrow; do not claim full suite passed."
+  }
+}
