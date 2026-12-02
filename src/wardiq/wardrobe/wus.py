@@ -10,7 +10,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 POSITIVE = ("delta_n", "avg_ocs", "preference", "season")
 WEIGHTS = (*POSITIVE, "redundancy")
@@ -42,7 +42,7 @@ def check_config(config: Mapping[str, Any]) -> None:
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
     config = json.loads(Path(path or DEFAULT_CONFIG).read_text(encoding="utf-8"))
     check_config(config)
-    return config
+    return cast(dict[str, Any], config)
 
 
 def _components(

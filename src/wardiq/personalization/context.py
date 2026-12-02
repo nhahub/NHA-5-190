@@ -10,7 +10,7 @@ import json
 import math
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[3] / "configs" / "m4" / "context_scoring_v1.json"
 CONTEXT_FIELDS = {
@@ -47,7 +47,7 @@ def load_context_config(path: str | Path | None = None) -> dict[str, Any]:
         total += value
     if total <= 0:
         raise ValueError("Weight total must be positive")
-    return config
+    return cast(dict[str, Any], config)
 
 
 class ContextScorer:
