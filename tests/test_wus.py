@@ -91,3 +91,19 @@ def test_sensitivity_is_deterministic_and_does_not_mutate_config():
     rows = sensitivity([FULL, {**FULL, "candidate_id": "y", "avg_ocs": 0.4}], CONFIG)
     assert len(rows) == 10
     assert CONFIG["weights"] == before
+
+
+def test_delta_n_is_capped():
+    assert score_candidate({**FULL, "new_outfits": 500}, CONFIG)["components"]["delta_n"] == 1.0
+
+
+def test_missing_redundancy_removes_only_the_penalty():
+    result = score_candidate({**FULL, "redundancy": None}, CONFIG)
+    assert result["wus"] == pytest.approx(0.61)
+    assert result["status"] == "partial"
+
+
+def test_ranking_is_independent_of_input_order():
+    a = {**FULL, "candidate_id": "a"}
+    b = {**FULL, "candidate_id": "b", "season": 0.9}
+    assert rank_candidates([a, b], CONFIG) == rank_candidates([b, a], CONFIG)
