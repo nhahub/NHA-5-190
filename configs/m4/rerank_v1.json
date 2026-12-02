@@ -1,0 +1,11 @@
+{
+  "version": "wardiq.rerank.v1",
+  "alpha": 0.6,
+  "beta": 0.3,
+  "gamma": 0.1,
+  "notes": [
+    "alpha weights the M3 compatibility score (OCS), beta the user preference, gamma the context.",
+    "Defaults are hand-set starting values, not tuned. Weight choices remain a team decision.",
+    "All three components are expected on a 0 to 1 scale; values outside it are rejected."
+  ]
+}

@@ -1,7 +1,7 @@
 """Score the sample wardrobe additions and show how the ranking reacts to weight changes.
 
 Run: python scripts/run_wus_example.py
-The candidates are hand-made examples; Omar's gap-analysis output is not in the repo yet.
+The candidates are hand-made examples for illustrating score sensitivity.
 """
 
 import json

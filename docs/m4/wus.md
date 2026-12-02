@@ -48,11 +48,11 @@ unscorable: [{candidate_id, wus: null, status, missing, ...}]
 ```
 `contributions` are the signed per-component parts and add up to `wus`, which is what makes a score explainable. Ranking is by WUS, then `candidate_id`, so it is deterministic.
 
-**Input I assumed from Omar** (not in the repo yet, please confirm): one record per candidate with `candidate_id`, `new_outfits`, `avg_ocs`, `preference`, `season`, `redundancy`; any may be `null`.
+The integration adapter maps Omar’s gap-analysis records to the scorer. The scorer expects a candidate ID and accepts missing values for the scoring inputs. Season comes from an explicit season score. Aggregate context is retained separately. Preference and season remain null when their inputs are unavailable.
 
 ## Commands
 ```bash
-pytest tests/test_wus.py            # 17 passed
+pytest tests/test_wus.py
 python scripts/run_wus_example.py   # scores docs/m4/sample/candidates.json, writes docs/m4/example_output.json
 ```
 
@@ -73,7 +73,7 @@ Each weight was multiplied by 0.5 and 1.5 (positive weights re-normalised) and t
 - Even at 0x and 3x, the first and last places did not change.
 
 ## Assumptions and limitations
-1. Defaults are not tuned, and the sample candidates are hand-made, so the sensitivity result only shows the behaviour of the formula, not real wardrobes. Omar's gap-analysis output and real preference/season signals are not in the repo yet.
+1. Defaults are not tuned, and the sample candidates are hand-made, so the sensitivity result only shows the behaviour of the formula, not real wardrobes. The examples use synthetic preference and season values.
 2. `season` (and formality) are `null` in the M1/M2 item contract, so `season` will often be missing in practice and many scores will be `partial`.
 3. `delta_n` uses a fixed cap of 20, so it does not depend on the other candidates, but 20 is a guess to adjust once real counts are known.
 4. How `preference` and `redundancy` are computed is outside this task; WUS only combines them.

@@ -1,9 +1,7 @@
-"""Wardrobe Utility Score (WUS) for a proposed wardrobe addition.
+"""Wardrobe Utility Score (WUS), with missing-evidence-safe scoring.
 
-WUS(x) = w_n*delta_n + w_c*avg_ocs + w_p*preference + w_se*season - w_r*redundancy
-
-Every component is scaled to [0, 1] first. A missing signal is never treated as zero:
-it is dropped and listed in `missing`.
+WUS = w_n*delta_n + w_c*avg_ocs + w_p*preference + w_se*season - w_r*redundancy.
+The defaults are proposed, untrained starting values, not validated user utility.
 """
 
 from __future__ import annotations
@@ -12,56 +10,60 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 POSITIVE = ("delta_n", "avg_ocs", "preference", "season")
 WEIGHTS = (*POSITIVE, "redundancy")
+DEFAULT_CONFIG = Path(__file__).resolve().parents[3] / "configs" / "m4" / "wus.json"
 
 
-def load_config(path: str | Path) -> dict[str, Any]:
-    config: dict[str, Any] = json.loads(Path(path).read_text(encoding="utf-8"))
-    check_config(config)
-    return config
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_config(config: Mapping[str, Any]) -> None:
+    if set(config.get("weights", {})) != set(WEIGHTS):
+        raise ValueError(
+            "weights must define exactly delta_n, avg_ocs, preference, season, redundancy"
+        )
     weights = config["weights"]
-    if any(weights[name] < 0 for name in WEIGHTS):
-        raise ValueError("weights must not be negative")
+    if any(not _number(weights[name]) or weights[name] < 0 for name in WEIGHTS):
+        raise ValueError("weights must be finite nonnegative numbers")
     if not math.isclose(sum(weights[name] for name in POSITIVE), 1.0, abs_tol=1e-9):
-        raise ValueError("delta_n, avg_ocs, preference and season weights must sum to 1")
+        raise ValueError("positive WUS weights must sum to 1")
     if weights["redundancy"] > 1:
         raise ValueError("redundancy weight must be at most 1")
-    if config["delta_n_cap"] <= 0:
-        raise ValueError("delta_n_cap must be positive")
+    if not _number(config.get("delta_n_cap")) or config["delta_n_cap"] <= 0:
+        raise ValueError("delta_n_cap must be positive and finite")
+    if not _number(config.get("min_wus")):
+        raise ValueError("min_wus must be finite")
 
 
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+def load_config(path: str | Path | None = None) -> dict[str, Any]:
+    config = json.loads(Path(path or DEFAULT_CONFIG).read_text(encoding="utf-8"))
+    check_config(config)
+    return cast(dict[str, Any], config)
 
 
 def _components(
     candidate: Mapping[str, Any], cap: float
 ) -> tuple[dict[str, float], list[dict[str, str]]]:
-    """Scale each signal to [0, 1]. Returns (usable values, missing/invalid list)."""
     values: dict[str, float] = {}
     missing: list[dict[str, str]] = []
-
-    new_outfits = candidate.get("new_outfits")
-    if new_outfits is None:
+    count = candidate.get("new_outfits")
+    if count is None:
         missing.append({"component": "delta_n", "reason": "unavailable"})
-    elif _is_number(new_outfits) and new_outfits >= 0:
-        values["delta_n"] = min(new_outfits, cap) / cap
+    elif _number(count) and count >= 0:
+        values["delta_n"] = min(float(count), cap) / cap
     else:
         missing.append({"component": "delta_n", "reason": "invalid"})
-
     for name in ("avg_ocs", "preference", "season", "redundancy"):
         value = candidate.get(name)
-        if name == "avg_ocs" and new_outfits == 0:
-            values[name] = 0.0  # no new outfits, so no compatibility value (a definition)
+        if name == "avg_ocs" and count == 0:
+            values[name] = 0.0
         elif value is None:
             missing.append({"component": name, "reason": "unavailable"})
-        elif _is_number(value) and 0 <= value <= 1:
+        elif _number(value) and 0 <= value <= 1:
             values[name] = float(value)
         else:
             missing.append({"component": name, "reason": "invalid"})
@@ -69,13 +71,16 @@ def _components(
 
 
 def score_candidate(candidate: Mapping[str, Any], config: Mapping[str, Any]) -> dict[str, Any]:
-    values, missing = _components(candidate, config["delta_n_cap"])
+    check_config(config)
+    candidate_id = candidate.get("candidate_id")
+    if not isinstance(candidate_id, str) or not candidate_id.strip():
+        raise ValueError("candidate_id must be a nonempty string")
+    values, missing = _components(candidate, float(config["delta_n_cap"]))
     weights = config["weights"]
     used = [name for name in POSITIVE if name in values]
-    total = sum(weights[name] for name in used)
-
+    total = sum(float(weights[name]) for name in used)
     result: dict[str, Any] = {
-        "candidate_id": candidate["candidate_id"],
+        "candidate_id": candidate_id,
         "wus": None,
         "improves": None,
         "status": "unscorable",
@@ -83,17 +88,15 @@ def score_candidate(candidate: Mapping[str, Any], config: Mapping[str, Any]) -> 
         "contributions": {},
         "missing": missing,
     }
-    if total == 0:
+    if total <= 0:
         return result
-
-    # Positive weights are re-spread over the signals we have, so they still sum to 1.
-    contributions = {name: weights[name] / total * values[name] for name in used}
+    contributions = {name: float(weights[name]) / total * values[name] for name in used}
     if "redundancy" in values:
-        contributions["redundancy"] = -weights["redundancy"] * values["redundancy"]
+        contributions["redundancy"] = -float(weights["redundancy"]) * values["redundancy"]
     wus = math.fsum(contributions.values())
     result.update(
         wus=wus,
-        improves=wus > config["min_wus"],
+        improves=wus > float(config["min_wus"]),
         status="partial" if missing else "complete",
         contributions=contributions,
     )
@@ -103,24 +106,23 @@ def score_candidate(candidate: Mapping[str, Any], config: Mapping[str, Any]) -> 
 def rank_candidates(
     candidates: Sequence[Mapping[str, Any]], config: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Score all candidates. Highest WUS first; ties go to the smaller candidate_id."""
-    ids = [c["candidate_id"] for c in candidates]
+    check_config(config)
+    ids = [candidate.get("candidate_id") for candidate in candidates]
+    if any(not isinstance(value, str) or not value.strip() for value in ids):
+        raise ValueError("candidate_id must be a nonempty string")
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate candidate_id")
-    results = [score_candidate(c, config) for c in candidates]
-    scored = sorted((r for r in results if r["wus"] is not None), key=_order)
+    scored = [score_candidate(candidate, config) for candidate in candidates]
+    ranked = sorted(
+        (r for r in scored if r["wus"] is not None), key=lambda r: (-r["wus"], r["candidate_id"])
+    )
+    unscorable = sorted((r for r in scored if r["wus"] is None), key=lambda r: r["candidate_id"])
     return {
         "config_version": config["config_version"],
         "weights": dict(config["weights"]),
-        "ranked": [{"rank": i, **r} for i, r in enumerate(scored, start=1)],
-        "unscorable": sorted(
-            (r for r in results if r["wus"] is None), key=lambda r: r["candidate_id"]
-        ),
+        "ranked": [{"rank": i, **record} for i, record in enumerate(ranked, 1)],
+        "unscorable": unscorable,
     }
-
-
-def _order(result: Mapping[str, Any]) -> tuple[float, str]:
-    return (-result["wus"], result["candidate_id"])
 
 
 def sensitivity(
@@ -128,15 +130,19 @@ def sensitivity(
     config: Mapping[str, Any],
     factors: Sequence[float] = (0.5, 1.5),
 ) -> list[dict[str, Any]]:
-    """Re-rank after scaling one weight at a time (positive weights re-normalised to sum 1)."""
+    check_config(config)
     base = [r["candidate_id"] for r in rank_candidates(candidates, config)["ranked"]]
     rows = []
     for name in WEIGHTS:
         for factor in factors:
+            if not _number(factor) or factor < 0:
+                raise ValueError("sensitivity factors must be finite and nonnegative")
             weights = dict(config["weights"])
             weights[name] *= factor
             if name in POSITIVE:
                 total = sum(weights[n] for n in POSITIVE)
+                if total <= 0:
+                    raise ValueError("sensitivity produced zero positive weight")
                 for n in POSITIVE:
                     weights[n] /= total
             order = [
