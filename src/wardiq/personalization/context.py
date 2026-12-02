@@ -3,6 +3,7 @@
 Scores only explicit, source-labelled context and item evidence. Missing evidence
 is excluded and available dimension weights are renormalized; no signal is inferred.
 """
+
 from __future__ import annotations
 
 import json
@@ -36,7 +37,12 @@ def load_context_config(path: str | Path | None = None) -> dict[str, Any]:
         raise ValueError("dimension_weights must define exactly the supported dimensions")
     total = 0.0
     for name, value in weights.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
             raise ValueError(f"Invalid weight for {name}")
         total += value
     if total <= 0:
@@ -46,6 +52,7 @@ def load_context_config(path: str | Path | None = None) -> dict[str, Any]:
 
 class ContextScorer:
     """Compute per-outfit context fit from explicit item evidence."""
+
     def __init__(self, config: dict[str, Any] | None = None):
         self.config = config or load_context_config()
         self.weights = self.config["dimension_weights"]
@@ -54,7 +61,14 @@ class ContextScorer:
     def _validate_context(context: dict[str, Any]) -> None:
         if not isinstance(context, dict):
             raise ValueError("context must be an object")
-        allowed = {"schema_version", "context_id", "source", "observed_at", *CONTEXT_FIELDS, "temperature_c"}
+        allowed = {
+            "schema_version",
+            "context_id",
+            "source",
+            "observed_at",
+            *CONTEXT_FIELDS,
+            "temperature_c",
+        }
         if set(context) - allowed:
             raise ValueError("Unsupported context fields")
         if context.get("schema_version") != "wardiq.context-input.v1":
@@ -73,7 +87,9 @@ class ContextScorer:
             if value is not None and value not in values:
                 raise ValueError(f"Unsupported {field}: {value}")
         temp = context.get("temperature_c")
-        if temp is not None and (isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp)):
+        if temp is not None and (
+            isinstance(temp, bool) or not isinstance(temp, (int, float)) or not math.isfinite(temp)
+        ):
             raise ValueError("temperature_c must be a finite number")
 
     @staticmethod
@@ -87,7 +103,11 @@ class ContextScorer:
             if field == "temperature_c":
                 low, high = record.get("min"), record.get("max")
                 for value in (low, high):
-                    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)):
+                    if value is not None and (
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                    ):
                         raise ValueError("Temperature range must be finite")
                 if low is None or high is None or low > high:
                     raise ValueError("Invalid temperature range")
@@ -100,10 +120,20 @@ class ContextScorer:
                 if any(v not in CONTEXT_FIELDS[field] for v in values):
                     raise ValueError(f"Unsupported {field} evidence value")
 
-    def score(self, outfit_id: str, item_ids: list[str], context: dict[str, Any], item_evidence: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    def score(
+        self,
+        outfit_id: str,
+        item_ids: list[str],
+        context: dict[str, Any],
+        item_evidence: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
         _text(outfit_id, "outfit_id")
         self._validate_context(context)
-        if not isinstance(item_ids, list) or not item_ids or any(not isinstance(i, str) or not i.strip() for i in item_ids):
+        if (
+            not isinstance(item_ids, list)
+            or not item_ids
+            or any(not isinstance(i, str) or not i.strip() for i in item_ids)
+        ):
             raise ValueError("item_ids must be a nonempty list of nonempty strings")
         if len(set(item_ids)) != len(item_ids):
             raise ValueError("Duplicate item IDs")
@@ -126,15 +156,38 @@ class ContextScorer:
                 if record is None:
                     continue
                 synthetic = synthetic or record["source"] == "synthetic"
-                match = record["min"] <= requested <= record["max"] if dimension == "temperature_c" else requested in record["values"]
+                match = (
+                    record["min"] <= requested <= record["max"]
+                    if dimension == "temperature_c"
+                    else requested in record["values"]
+                )
                 matches.append(float(match))
             if not matches:
-                dimensions[dimension] = {"score": None, "evidence_count": 0, "coverage": 0.0, "status": "unavailable"}
+                dimensions[dimension] = {
+                    "score": None,
+                    "evidence_count": 0,
+                    "coverage": 0.0,
+                    "status": "unavailable",
+                }
                 continue
             value = sum(matches) / len(matches)
-            dimensions[dimension] = {"score": value, "evidence_count": len(matches), "coverage": len(matches) / len(item_ids), "status": "available"}
+            dimensions[dimension] = {
+                "score": value,
+                "evidence_count": len(matches),
+                "coverage": len(matches) / len(item_ids),
+                "status": "available",
+            }
             weight = float(self.weights[dimension])
             weighted_total += value * weight
             available_weight += weight
         score = weighted_total / available_weight if available_weight > 0 else None
-        return {"schema_version": "wardiq.context-score.v1", "outfit_id": outfit_id, "context_ref": context["context_id"], "context_score": score, "dimensions": dimensions, "status": "available" if score is not None else "unavailable", "contains_synthetic": synthetic, "config_version": self.config["config_version"]}
+        return {
+            "schema_version": "wardiq.context-score.v1",
+            "outfit_id": outfit_id,
+            "context_ref": context["context_id"],
+            "context_score": score,
+            "dimensions": dimensions,
+            "status": "available" if score is not None else "unavailable",
+            "contains_synthetic": synthetic,
+            "config_version": self.config["config_version"],
+        }

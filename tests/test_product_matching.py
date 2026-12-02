@@ -55,9 +55,7 @@ def test_product_matching_adds_optional_m2_attributes() -> None:
         "season": None,
     }
 
-    records = build_product_matching_records(
-        gap, candidate_attributes={candidate_id: attributes}
-    )
+    records = build_product_matching_records(gap, candidate_attributes={candidate_id: attributes})
     assert records[0]["candidate_attributes"] == attributes
 
 

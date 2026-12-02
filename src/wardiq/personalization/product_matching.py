@@ -117,8 +117,16 @@ def build_product_matching_records(
             # (status, components, contributions, missing) remain available in
             # the WUS scorer result and are not silently added to this schema.
             contract_fields = (
-                "schema_version", "wardrobe_ref", "candidate_item_id", "gain",
-                "avg_ocs", "preference", "context", "redundancy", "wus", "config_ref",
+                "schema_version",
+                "wardrobe_ref",
+                "candidate_item_id",
+                "gain",
+                "avg_ocs",
+                "preference",
+                "context",
+                "redundancy",
+                "wus",
+                "config_ref",
             )
             record["wus_evidence"] = {key: wus.get(key) for key in contract_fields}
 

@@ -4,9 +4,10 @@ The WUS season component is sourced only from the explicit season dimension of
 ContextScorer output. The aggregate context score is retained in the handoff's
 `context` field for traceability but is not substituted for season.
 """
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from wardiq.wardrobe.wus import load_config, score_candidate
@@ -50,34 +51,38 @@ def score_gap_candidates(
             dimension = context_record.get("dimensions", {}).get("season", {})
             season = dimension.get("score") if dimension.get("status") == "available" else None
         count = item.get("incremental_useful_combinations")
-        ranked_input.append({
-            "candidate_id": candidate_id,
-            "new_outfits": count,
-            "avg_ocs": item.get("avg_ocs"),
-            "preference": preferences.get(candidate_id),
-            "season": season,
-            "redundancy": item.get("redundancy_score"),
-        })
+        ranked_input.append(
+            {
+                "candidate_id": candidate_id,
+                "new_outfits": count,
+                "avg_ocs": item.get("avg_ocs"),
+                "preference": preferences.get(candidate_id),
+                "season": season,
+                "redundancy": item.get("redundancy_score"),
+            }
+        )
         result = score_candidate(ranked_input[-1], config)
         # `config_ref` here identifies WUS configuration, not the gap config.
         wus_config_ref = f"configs/m4/wus.json@{config['config_version']}"
-        records.append({
-            "schema_version": "wardiq.wardrobe-utility.v1",
-            "wardrobe_ref": item["wardrobe_ref"],
-            "candidate_item_id": candidate_id,
-            "gain": float(count) if count is not None else None,
-            "avg_ocs": item.get("avg_ocs"),
-            "preference": preferences.get(candidate_id),
-            "context": context_record.get("context_score"),
-            "redundancy": item.get("redundancy_score"),
-            "wus": result["wus"],
-            "config_ref": wus_config_ref,
-            "wus_status": result["status"],
-            "wus_improves": result["improves"],
-            "wus_components": result["components"],
-            "wus_contributions": result["contributions"],
-            "wus_missing": result["missing"],
-        })
+        records.append(
+            {
+                "schema_version": "wardiq.wardrobe-utility.v1",
+                "wardrobe_ref": item["wardrobe_ref"],
+                "candidate_item_id": candidate_id,
+                "gain": float(count) if count is not None else None,
+                "avg_ocs": item.get("avg_ocs"),
+                "preference": preferences.get(candidate_id),
+                "context": context_record.get("context_score"),
+                "redundancy": item.get("redundancy_score"),
+                "wus": result["wus"],
+                "config_ref": wus_config_ref,
+                "wus_status": result["status"],
+                "wus_improves": result["improves"],
+                "wus_components": result["components"],
+                "wus_contributions": result["contributions"],
+                "wus_missing": result["missing"],
+            }
+        )
     return {
         "config_version": config["config_version"],
         "config_ref": f"configs/m4/wus.json@{config['config_version']}",

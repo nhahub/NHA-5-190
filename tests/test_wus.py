@@ -4,10 +4,23 @@ import math
 
 import pytest
 
-from wardiq.wardrobe.wus import check_config, load_config, rank_candidates, score_candidate, sensitivity
+from wardiq.wardrobe.wus import (
+    check_config,
+    load_config,
+    rank_candidates,
+    score_candidate,
+    sensitivity,
+)
 
 CONFIG = load_config()
-FULL = {"candidate_id": "x", "new_outfits": 10, "avg_ocs": 0.8, "preference": 0.6, "season": 0.5, "redundancy": 0.2}
+FULL = {
+    "candidate_id": "x",
+    "new_outfits": 10,
+    "avg_ocs": 0.8,
+    "preference": 0.6,
+    "season": 0.5,
+    "redundancy": 0.2,
+}
 
 
 def test_normal_case_exact_value_and_explainability():
@@ -25,12 +38,31 @@ def test_missing_signal_is_not_zeroed():
 
 
 def test_zero_new_outfits_defines_ocs_as_zero():
-    result = score_candidate({"candidate_id": "dup", "new_outfits": 0, "preference": 0.3, "season": 0.3, "redundancy": 1.0}, CONFIG)
+    result = score_candidate(
+        {
+            "candidate_id": "dup",
+            "new_outfits": 0,
+            "preference": 0.3,
+            "season": 0.3,
+            "redundancy": 1.0,
+        },
+        CONFIG,
+    )
     assert result["components"]["avg_ocs"] == 0.0
     assert result["wus"] < 0 and result["improves"] is False
 
 
-@pytest.mark.parametrize("field,value", [("avg_ocs", 1.5), ("preference", -0.1), ("season", math.nan), ("redundancy", "high"), ("new_outfits", -1), ("new_outfits", math.inf)])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("avg_ocs", 1.5),
+        ("preference", -0.1),
+        ("season", math.nan),
+        ("redundancy", "high"),
+        ("new_outfits", -1),
+        ("new_outfits", math.inf),
+    ],
+)
 def test_invalid_inputs_are_reported(field, value):
     result = score_candidate({**FULL, field: value}, CONFIG)
     component = "delta_n" if field == "new_outfits" else field
@@ -38,7 +70,10 @@ def test_invalid_inputs_are_reported(field, value):
 
 
 def test_unscorable_and_deterministic_ranking():
-    result = rank_candidates([{**FULL, "candidate_id": "b"}, {**FULL, "candidate_id": "a"}, {"candidate_id": "z"}], CONFIG)
+    result = rank_candidates(
+        [{**FULL, "candidate_id": "b"}, {**FULL, "candidate_id": "a"}, {"candidate_id": "z"}],
+        CONFIG,
+    )
     assert [r["candidate_id"] for r in result["ranked"]] == ["a", "b"]
     assert [r["candidate_id"] for r in result["unscorable"]] == ["z"]
 
