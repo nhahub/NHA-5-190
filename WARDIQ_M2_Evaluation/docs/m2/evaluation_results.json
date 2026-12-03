@@ -1,0 +1,44 @@
+{
+  "manifest_rows": 85815,
+  "taxonomy_version": "1.0.0",
+  "mapping": {
+    "Fashion-MNIST": {
+      "occurrences": 70000,
+      "share_by_status": {
+        "direct": 1.0
+      }
+    },
+    "Fashionpedia": {
+      "occurrences": 6456,
+      "share_by_status": {
+        "approximate": 0.0821,
+        "direct": 0.5014,
+        "not_a_garment": 0.4165
+      }
+    },
+    "Polyvore Outfits": {
+      "occurrences": 14657,
+      "share_by_status": {
+        "approximate": 0.1465,
+        "direct": 0.8535
+      }
+    }
+  },
+  "fashionpedia_images": 1158,
+  "fashionpedia_images_with_attributes": 1158,
+  "polyvore_outfits": 3000,
+  "polyvore_outfits_without_relevant_pair": 247,
+  "pair_flip_rate_by_gold_category": {
+    "accessory_other": 0.186,
+    "bag": 0.215,
+    "bottom": 0.374,
+    "eyewear": 0.193,
+    "footwear": 0.365,
+    "headwear": 0.187,
+    "jewellery": 0.181,
+    "one_piece": 0.24,
+    "outerwear": 0.408,
+    "scarf": 0.19,
+    "top": 0.36
+  }
+}
