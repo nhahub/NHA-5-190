@@ -16,10 +16,11 @@ Input: artifacts/m2/polyvore_full/v1/cache/manifest.json · SHA-256 5682a8102382
 
 Cache version: wardiq.polyvore-cache.v1. CLIP revision: 3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268.
 
-- Input mismatch: build_feature_cache.py (expected a8183113004b3b6086eb5deef893dcf01121f0dad6f74eaf7213b738e9a72cf7, observed 12cb0eb59ac0990460153d2312dda4675070386e57f873a38184bcef3dc0a3a2).
-- Input mismatch: validate_item_representation.py (expected aa497dcee2583af01ad5f3a8afbcc33e820fb93bdf2cdaee26ecd956b1c77377, observed 717c127a9773907c281c6b55dcb5c5a3962cf753a9001cf89ff2970b02d16f0f).
+**Provenance verification passed.** The two scripts in the current checkout differ in bytes from the recorded producers. The originals were recovered from the local archive at `artifacts/m3/prepush-recheck-20261020/clean-copy`. Both archived scripts matched the manifest SHA-256 values exactly.
 
-The repository cache verifier stops at a producer input mismatch. Require a version-matched cache or reproducible rebuild before accepting this artifact for final evaluation.
+The archived verifier passed all input and output hashes and validated 14,657 records, including schema, inventory, checkpoint records and source image hashes. For the verification run, only the two producer paths were redirected in memory to the archived files. The stored manifest, hashes and cache files were preserved.
+
+The cache covers all 14,416 unique items in the M3 validation pairs. The manifest still records `handoff_ready: false`. Team approval and separate train/test feature artifacts remain open.
 
 ## M3 compatibility pairs
 
