@@ -1,0 +1,15 @@
+{
+  "schema_version": "wardiq.m4.context-config.v1",
+  "config_version": "1.0.0",
+  "status": "provisional_pending_review",
+  "dimension_weights": {
+    "season": 1.0,
+    "occasion": 1.0,
+    "weather_condition": 1.0,
+    "temperature_c": 1.0,
+    "formality": 1.0
+  },
+  "missing_evidence_policy": "exclude_dimension_and_renormalize_available_weights",
+  "no_evidence_policy": "return_null",
+  "fabricate_missing_signals": false
+}

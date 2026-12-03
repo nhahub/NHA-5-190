@@ -1,0 +1,14 @@
+{
+  "config_version": "0.1.0",
+  "status": "PROPOSED defaults, not tuned on data",
+  "formula": "WUS = w_n*delta_n + w_c*avg_ocs + w_p*preference + w_se*season - w_r*redundancy",
+  "weights": {
+    "delta_n": 0.30,
+    "avg_ocs": 0.30,
+    "preference": 0.20,
+    "season": 0.20,
+    "redundancy": 0.25
+  },
+  "delta_n_cap": 20,
+  "min_wus": 0.0
+}

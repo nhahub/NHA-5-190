@@ -1,0 +1,289 @@
+{
+  "config_version": "0.1.0",
+  "weights": {
+    "delta_n": 0.3,
+    "avg_ocs": 0.3,
+    "preference": 0.2,
+    "season": 0.2,
+    "redundancy": 0.25
+  },
+  "ranked": [
+    {
+      "rank": 1,
+      "candidate_id": "white_sneakers",
+      "wus": 0.779,
+      "improves": true,
+      "status": "complete",
+      "components": {
+        "delta_n": 0.9,
+        "avg_ocs": 0.78,
+        "preference": 0.7,
+        "season": 0.8,
+        "redundancy": 0.1
+      },
+      "contributions": {
+        "delta_n": 0.27,
+        "avg_ocs": 0.23399999999999999,
+        "preference": 0.13999999999999999,
+        "season": 0.16000000000000003,
+        "redundancy": -0.025
+      },
+      "missing": []
+    },
+    {
+      "rank": 2,
+      "candidate_id": "linen_shirt_no_season",
+      "wus": 0.5724999999999999,
+      "improves": true,
+      "status": "partial",
+      "components": {
+        "delta_n": 0.6,
+        "avg_ocs": 0.66,
+        "preference": 0.6,
+        "redundancy": 0.2
+      },
+      "contributions": {
+        "delta_n": 0.22499999999999995,
+        "avg_ocs": 0.24749999999999997,
+        "preference": 0.15,
+        "redundancy": -0.05
+      },
+      "missing": [
+        {
+          "component": "season",
+          "reason": "unavailable"
+        }
+      ]
+    },
+    {
+      "rank": 3,
+      "candidate_id": "cozy_cardigan",
+      "wus": 0.555,
+      "improves": true,
+      "status": "complete",
+      "components": {
+        "delta_n": 0.2,
+        "avg_ocs": 0.55,
+        "preference": 0.95,
+        "season": 0.95,
+        "redundancy": 0.2
+      },
+      "contributions": {
+        "delta_n": 0.06,
+        "avg_ocs": 0.165,
+        "preference": 0.19,
+        "season": 0.19,
+        "redundancy": -0.05
+      },
+      "missing": []
+    },
+    {
+      "rank": 4,
+      "candidate_id": "denim_jacket",
+      "wus": 0.4535,
+      "improves": true,
+      "status": "complete",
+      "components": {
+        "delta_n": 0.45,
+        "avg_ocs": 0.72,
+        "preference": 0.55,
+        "season": 0.4,
+        "redundancy": 0.35
+      },
+      "contributions": {
+        "delta_n": 0.135,
+        "avg_ocs": 0.216,
+        "preference": 0.11000000000000001,
+        "season": 0.08000000000000002,
+        "redundancy": -0.0875
+      },
+      "missing": []
+    },
+    {
+      "rank": 5,
+      "candidate_id": "black_tee_again",
+      "wus": -0.13,
+      "improves": false,
+      "status": "complete",
+      "components": {
+        "delta_n": 0.0,
+        "avg_ocs": 0.0,
+        "preference": 0.3,
+        "season": 0.3,
+        "redundancy": 1.0
+      },
+      "contributions": {
+        "delta_n": 0.0,
+        "avg_ocs": 0.0,
+        "preference": 0.06,
+        "season": 0.06,
+        "redundancy": -0.25
+      },
+      "missing": []
+    }
+  ],
+  "unscorable": [
+    {
+      "candidate_id": "unknown_item",
+      "wus": null,
+      "improves": null,
+      "status": "unscorable",
+      "components": {},
+      "contributions": {},
+      "missing": [
+        {
+          "component": "delta_n",
+          "reason": "unavailable"
+        },
+        {
+          "component": "avg_ocs",
+          "reason": "unavailable"
+        },
+        {
+          "component": "preference",
+          "reason": "unavailable"
+        },
+        {
+          "component": "season",
+          "reason": "unavailable"
+        },
+        {
+          "component": "redundancy",
+          "reason": "unavailable"
+        }
+      ]
+    }
+  ],
+  "sensitivity": [
+    {
+      "weight": "delta_n",
+      "factor": 0.5,
+      "order": [
+        "white_sneakers",
+        "cozy_cardigan",
+        "linen_shirt_no_season",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": true,
+      "top1_changed": false
+    },
+    {
+      "weight": "delta_n",
+      "factor": 1.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    },
+    {
+      "weight": "avg_ocs",
+      "factor": 0.5,
+      "order": [
+        "white_sneakers",
+        "cozy_cardigan",
+        "linen_shirt_no_season",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": true,
+      "top1_changed": false
+    },
+    {
+      "weight": "avg_ocs",
+      "factor": 1.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    },
+    {
+      "weight": "preference",
+      "factor": 0.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    },
+    {
+      "weight": "preference",
+      "factor": 1.5,
+      "order": [
+        "white_sneakers",
+        "cozy_cardigan",
+        "linen_shirt_no_season",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": true,
+      "top1_changed": false
+    },
+    {
+      "weight": "season",
+      "factor": 0.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    },
+    {
+      "weight": "season",
+      "factor": 1.5,
+      "order": [
+        "white_sneakers",
+        "cozy_cardigan",
+        "linen_shirt_no_season",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": true,
+      "top1_changed": false
+    },
+    {
+      "weight": "redundancy",
+      "factor": 0.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    },
+    {
+      "weight": "redundancy",
+      "factor": 1.5,
+      "order": [
+        "white_sneakers",
+        "linen_shirt_no_season",
+        "cozy_cardigan",
+        "denim_jacket",
+        "black_tee_again"
+      ],
+      "order_changed": false,
+      "top1_changed": false
+    }
+  ]
+}
