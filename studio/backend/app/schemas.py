@@ -197,6 +197,7 @@ class WardrobeGapSuggestion(BaseModel):
     source_label: str
     source_module: str
     alternative_gaps: list[dict[str, Any]] = Field(default_factory=list)
+    product_matching_records: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RecommendationResponse(BaseModel):

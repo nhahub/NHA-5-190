@@ -97,6 +97,7 @@ from wardiq.personalization.rerank import (
     preferences_from_scores,
     rerank as wardiq_rerank,
 )
+from wardiq.personalization.product_matching import build_product_matching_records
 from wardiq.personalization.wus_integration import score_gap_candidates
 from wardiq.wardrobe.wus import load_config as load_wus_config
 
@@ -1093,13 +1094,15 @@ class WardiqPipelineAdapter:
         )
 
         # Bridge gap analysis outputs into WARDIQ's WUS contract (missing evidence stays None)
+        gap_payload = gap_result.to_dict()
         wus_bundle = score_gap_candidates(
-            gap_result.to_dict(),
+            gap_payload,
             config=self.wus_config,
         )
         wus_by_candidate_id = {
             rec["candidate_item_id"]: rec for rec in wus_bundle.get("records", [])
         }
+        product_records = build_product_matching_records(gap_payload, wus_records=wus_bundle["records"])
         wus_config_ref = str(wus_bundle["config_ref"])
 
         baseline = gap_result.baseline_useful_combinations
@@ -1175,6 +1178,7 @@ class WardiqPipelineAdapter:
                 source_label="Connected: WARDIQ M4 Gap Analysis + WUS",
                 source_module="wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration",
                 alternative_gaps=alternatives,
+                product_matching_records=product_records,
             )
 
         present = {item["category"] for item in items}

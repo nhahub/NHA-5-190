@@ -1,0 +1,11 @@
+services:
+  studio:
+    environment:
+      WARDIQ_M3_LR_MODEL_PATH: /models/logistic_regression.joblib
+    volumes:
+      - type: bind
+        source: ${WARDIQ_M3_LR_HOST_FILE:?Set WARDIQ_M3_LR_HOST_FILE to the verified checkpoint}
+        target: /models/logistic_regression.joblib
+        read_only: true
+        bind:
+          create_host_path: false

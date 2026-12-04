@@ -119,6 +119,16 @@ def run_fixture_replay(fixture_path: Path = DEFAULT_FIXTURE_PATH) -> dict[str, A
             assert rec_after.status_code == 200, rec_after.text
             after_json = rec_after.json()
 
+            gap = after_json["gap"]
+            records = gap["product_matching_records"]
+            assert records, "Expected at least one validated product-matching record"
+            first_record = records[0]
+            evidence = first_record["wus_evidence"]
+            assert first_record["wardrobe_ref"] == evidence["wardrobe_ref"]
+            assert first_record["candidate_item_id"] == evidence["candidate_item_id"]
+            assert first_record["config_ref"] != evidence["config_ref"]
+            assert round(evidence["wus"], 4) == gap["wus_score"]
+
             before_ranks = {o["outfit_id"]: o["rank"] for o in before_json["outfits"]}
             after_ranks = {o["outfit_id"]: o["rank"] for o in after_json["outfits"]}
 

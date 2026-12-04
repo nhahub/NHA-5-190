@@ -72,6 +72,15 @@ docker compose up --build -d
 docker compose ps
 ```
 
+For provisional trained compatibility in Docker, mount the trusted checkpoint read-only. From the Studio directory:
+
+```powershell
+$env:WARDIQ_M3_LR_HOST_FILE = (Resolve-Path '../artifacts/m3/development_experiments/hayat_logistic_regression_v1/logistic_regression.joblib').Path
+docker compose -f compose.yaml -f compose.models.yaml up --build -d
+```
+
+Verify the checkpoint hash before use. The archived checkpoint verified for this project has SHA-256 `1828c0b67cee92ec3c378a11772d6a3b3899648898d495292e5b257fed59c5a4`.
+
 Migrations run automatically on startup via `studio/docker-entrypoint.sh`. Create the first admin inside Docker:
 
 ```powershell
