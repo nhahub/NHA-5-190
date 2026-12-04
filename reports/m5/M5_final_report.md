@@ -14,9 +14,9 @@ WARDIQ is an end-to-end outfit recommendation and wardrobe optimization pipeline
 
 This report consolidates the Milestone 5 evidence across all seven integrated components and five evaluation areas:
 
-- **End-to-End Integration:** All seven pipeline stages—preprocessing, clothing understanding, compatibility, candidate generation/ranking, personalization, context scoring, and wardrobe optimization/product-matching handoff—are connected through versioned schemas and verified by **131 passing integration tests (plus 32 subtests)** (`docs/integration/system_integration.md`).
+- **End-to-End Integration:** All seven pipeline stages—preprocessing, clothing understanding, compatibility, candidate generation/ranking, personalization, context scoring, and wardrobe optimization/product-matching handoff—have versioned interfaces and historical focused test coverage (**131 tests and 32 subtests**). The notebook exercises components on fixtures (`docs/integration/system_integration.md`).
 - **Evaluation Discipline:** Measured validation results (ResNet-50 category classification, Logistic Regression compatibility, and split/artifact integrity audits) are reported separately from exploratory prototypes (CLIP zero-shot/embeddings) and controlled synthetic scenario replays (personalized reranking and Wardrobe Utility Score sensitivity).
-- **Acceptance Boundaries:** Code-level interfaces and synthetic behavioral invariants pass verification, while final dataset-backed end-to-end test acceptance remains gated on resolving the Polyvore feature-cache input hash mismatch, approving provisional WUS/context weights, and supplying validated upstream context/preference producers.
+- **Acceptance Boundaries:** Code-level interfaces and synthetic behavioral invariants pass verification, while final dataset-backed end-to-end test acceptance remains gated on approval of the verified Polyvore validation cache and identification of the exact train and test artifacts, approving provisional WUS/context weights, and supplying validated upstream context/preference producers.
 
 ---
 
@@ -118,7 +118,7 @@ $$\text{WUS} = w_n \cdot \delta_n + w_c \cdot \text{avg\_ocs} + w_p \cdot \text{
 - **Provisional Heuristic Weights:** Current context weights (`1.0` per dimension) and WUS parameters (`0.30/0.30/0.20/0.20`, penalty `0.25`, `delta_n_cap=20`) are proposed defaults awaiting empirical tuning on real wardrobes.
 
 ### 4.4 Technical & Governance Constraints
-- **Polyvore Feature Cache Input-Hash Mismatch:** `reports/m5/reproducibility_audit.md` identified SHA-256 producer mismatches on `build_feature_cache.py` and `validate_item_representation.py` for `wardiq.polyvore-cache.v1`, blocking cache acceptance until rebuilt from version-matched inputs.
+- **Polyvore cache provenance:** Both archived producer scripts matched their recorded hashes. The archived verifier checked all 14,657 validation records. Team approval, separate training/test artifacts, and a recorded integrated final run remain pending.
 - **Windows CRLF vs. LF Checksum Variance:** `data/manifests/garment_manifest.csv` exhibits byte-level hash differences between Windows CRLF working-tree copies (`b6e18995...`) and Git LF exports (`4f95712c...`), plus an unverified `artifacts_m5.zip` copy (`75d345...`); canonical manifests must be verified via LF-normalized SHA-256 (`docs/audit/ARTIFACT_POLICY.md`).
 - **Environment & Catalog Scope:** Full `pytest` collection requires optional `pyarrow` (`tests/test_m3_compatibility_data.py`), and `product_matching.py` validates structured Draft 2020-12 handoff records without live retailer API queries or URL synthesis.
 
