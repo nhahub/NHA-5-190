@@ -1,4 +1,4 @@
-﻿# Error Analysis and Limitations
+# Error Analysis and Limitations
 
 **Project:** WARDIQ / NHA-5-190
 **Task:** Perform error analysis and document limitations
@@ -254,3 +254,62 @@ Accordingly, the current evidence supports documenting observed errors and limit
 - `docs/m4/wus.md`
 - `reports/m5/reproducibility_audit.md`
 - `reports/m5/hayat_evaluation.md`
+
+---
+
+## 14. Cross-Check Against the M5 Final Report and End-to-End Demo (PR #41)
+
+A cross-check was performed against Omar's M5 final report and the committed end-to-end demonstration notebook in PR #41.
+
+### 14.1 Color Extraction: Evidence Discrepancy
+
+The final report describes a separate 56-row sample verification with:
+- 18 valid palettes (13 Fashionpedia and 5 Polyvore).
+- 38 eligibility or mask exclusions.
+- 0 execution errors.
+
+However, the committed end-to-end notebook reports:
+- 56 garment sample rows.
+- 0 usable derivatives and 56 excluded rows.
+- Dataset breakdown: `unknown: 56`.
+- 0 frozen M2 item examples loaded.
+
+These outputs are not directly interchangeable because they come from different verification paths. The notebook does not reproduce the successful sample-verification result. The discrepancy remains unresolved until the manifest paths, source metadata, masks, and frozen example files are reconciled.
+
+**Limitation:** The end-to-end demo does not currently demonstrate successful loading of the frozen garment representations or usable color derivatives.
+
+### 14.2 Product-Matching Handoff
+
+The end-to-end notebook executes the wardrobe-gap, WUS scoring, product-matching construction, and Draft 2020-12 validation flow.
+
+Its recorded output is:
+
+`Validated Draft 2020-12 Product-Matching Records (0 emitted)`
+
+This means the demonstration produced no product-matching records to inspect. It does not establish that the schema validator failed; rather, there were no emitted records in this run.
+
+**Limitation:** Successful record generation and validation with representative non-empty inputs remain to be demonstrated.
+
+### 14.3 Integration Test Evidence
+
+Omar's final report records 131 passing focused integration tests plus 32 subtests for the integrated pipeline.
+
+This is reported evidence from the M5 handoff, not a test execution performed as part of this error-analysis change. The same report distinguishes focused test success from full pytest collection, which remains affected by environment dependencies and a scripts namespace issue.
+
+### 14.4 Acceptance and Remaining Blockers
+
+The final report identifies the following acceptance boundaries:
+- Polyvore feature-cache input-hash mismatch must be resolved through version-matched inputs or a rebuild.
+- Context and WUS weights remain provisional and require empirical validation or approval.
+- Upstream context and preference producers require validation before real-world signals can be treated as reliable.
+- Dataset-backed end-to-end acceptance and real-user evaluation remain incomplete.
+
+### 14.5 Overall Interpretation
+
+The M5 report demonstrates substantial integration and component-level verification, but the committed notebook exposes reproducibility and data-loading gaps that must remain visible in the final assessment.
+
+The 18-palette sample verification must not be presented as a successful reproduction by the notebook. Likewise, schema validation must not be described as successful product-matching output when zero records were emitted.
+
+These findings should be resolved before claiming complete dataset-backed end-to-end acceptance.
+
+**Reference:** `reports/m5/M5_final_report.md`, `notebooks/wardiq_m5_demo.ipynb`, PR #41.
