@@ -212,9 +212,9 @@ The WUS documentation describes a score combining factors such as change in nove
 The reproducibility audit identifies several issues relevant to interpreting the overall system:
 
 1. **Image near-duplicate leakage:** Dataset checks report no duplicate IDs, missing assignments, or group leakage in the checked records, but image-level near-duplicate leakage has not been verified.
-2. **Polyvore feature cache:** The recorded producer input hashes do not match the verifier's expected inputs, so cache verification stops. A version-matched cache or a rebuild is needed.
+2. **Polyvore feature cache:** The first audit found producer hash mismatches in the active checkout. The recovered original scripts matched the recorded hashes, and the archived verifier validated all 14,657 validation cache records. Approval and separate train/test feature artifacts are still pending.
 3. **Integrated evaluation:** Component-level artifacts do not, by themselves, demonstrate a complete end-to-end evaluation on real users or a common held-out population.
-4. **Test environment:** The consolidated report notes that full pytest collection was blocked in the preparation environment by missing `pyarrow` and a scripts namespace issue, even though focused test suites were reported as passing.
+4. **Test environment:** An earlier preparation environment could not collect the full suite. A later run at main revision `69ca731` passed 344 tests, 38 subtests, and six supplementary M2 tests.
 
 These issues should be tracked separately from model prediction errors because they affect reproducibility and confidence in the evaluation pipeline.
 
@@ -299,7 +299,7 @@ This is reported evidence from the M5 handoff, not a test execution performed as
 ### 14.4 Acceptance and Remaining Blockers
 
 The final report identifies the following acceptance boundaries:
-- Polyvore feature-cache input-hash mismatch must be resolved through version-matched inputs or a rebuild.
+- The verified Polyvore validation cache still requires approval. Confirm the separate train/test artifacts and record the inputs used in the integrated run.
 - Context and WUS weights remain provisional and require empirical validation or approval.
 - Upstream context and preference producers require validation before real-world signals can be treated as reliable.
 - Dataset-backed end-to-end acceptance and real-user evaluation remain incomplete.
