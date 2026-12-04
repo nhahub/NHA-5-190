@@ -1,0 +1,44 @@
+services:
+  studio:
+    build:
+      context: ..
+      dockerfile: studio/Dockerfile
+    image: wardiq-studio:local
+    ports:
+      - "127.0.0.1:${WARDIQ_DOCKER_PORT:-8000}:8000"
+    environment:
+      WARDIQ_STUDIO_DB_PATH: /data/db/wardiq_studio.db
+      WARDIQ_STUDIO_STORAGE_BACKEND: local
+      WARDIQ_STUDIO_STORAGE_DIR: /data/uploads
+      WARDIQ_STUDIO_FRONTEND_DIST: /app/frontend_dist
+      WARDIQ_STUDIO_SESSION_SECRET: ${WARDIQ_STUDIO_SESSION_SECRET:-}
+      WARDIQ_STUDIO_COOKIE_SECURE: ${WARDIQ_STUDIO_COOKIE_SECURE:-false}
+      WARDIQ_STUDIO_COOKIE_SAMESITE: ${WARDIQ_STUDIO_COOKIE_SAMESITE:-lax}
+      WARDIQ_STUDIO_SESSION_TTL_HOURS: ${WARDIQ_STUDIO_SESSION_TTL_HOURS:-168}
+      WARDIQ_STUDIO_DEMO_TTL_HOURS: ${WARDIQ_STUDIO_DEMO_TTL_HOURS:-6}
+      WARDIQ_STUDIO_CORS_ORIGINS: ${WARDIQ_STUDIO_CORS_ORIGINS:-http://127.0.0.1:8000,http://localhost:8000}
+      WARDIQ_CATEGORY_CHECKPOINT: ${WARDIQ_CATEGORY_CHECKPOINT:-}
+      WARDIQ_M3_LR_MODEL_PATH: ${WARDIQ_M3_LR_MODEL_PATH:-}
+      HF_HOME: /data/hf_cache
+    volumes:
+      - wardiq_db:/data/db
+      - wardiq_uploads:/data/uploads
+      - wardiq_hf_cache:/data/hf_cache
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); assert r.status == 200",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 4
+
+volumes:
+  wardiq_db:
+  wardiq_uploads:
+  wardiq_hf_cache:

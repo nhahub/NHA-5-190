@@ -1,0 +1,346 @@
+"""Pydantic v2 request and response schemas for WARDIQ Studio."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class ColorSwatch(BaseModel):
+    L: float
+    a: float
+    b: float
+    proportion: float
+    hex: str
+    name: str
+
+
+class DemoTemplateSummary(BaseModel):
+    id: str
+    name: str
+    subtitle: str
+    persona_note: str
+    default_occasion: str
+    accent_hint: str
+    item_count: int
+
+
+class UserPublic(BaseModel):
+    id: str
+    name: str
+    email: str
+    role: Literal["user", "admin"]
+    account_kind: Literal["registered", "demo", "legacy_archive"]
+    status: Literal["active", "disabled"]
+    default_occasion: str
+    preferred_occasions: list[str]
+    style_preferences: list[str]
+    demo_template_id: str | None = None
+    expires_at: str | None = None
+    created_at: str
+    last_login_at: str | None = None
+    wardrobe_count: int = 0
+    saved_outfit_count: int = 0
+    feedback_count: int = 0
+
+
+class AuthSessionResponse(BaseModel):
+    user: UserPublic
+    csrf_token: str
+    session_expires_at: str
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class DemoStartRequest(BaseModel):
+    template_id: str = Field(min_length=1, max_length=64)
+
+
+class AccountUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    default_occasion: str | None = None
+    preferred_occasions: list[str] | None = None
+    style_preferences: list[str] | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+    confirmation_text: str = Field(min_length=1, max_length=64)
+
+
+class GarmentItem(BaseModel):
+    id: str
+    user_id: str
+    name: str
+    category: str
+    style_tags: list[str]
+    photo_url: str
+    dominant_color_name: str
+    dominant_color_hex: str
+    color_palette: list[ColorSwatch]
+    color_extractor_version: str
+    category_source: str
+    predicted_category: str | None = None
+    prediction_confidence: float | None = None
+    width: int
+    height: int
+    created_at: str
+    updated_at: str
+
+
+class GarmentUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    category: str | None = None
+    style_tags: list[str] | None = None
+
+
+class PhotoInspectionResponse(BaseModel):
+    valid: bool
+    width: int
+    height: int
+    format: str
+    size_bytes: int
+    dominant_color_name: str
+    dominant_color_hex: str
+    color_palette: list[ColorSwatch]
+    color_extractor_version: str
+    garment_check_status: Literal["accepted", "uncertain", "rejected"] = "accepted"
+    garment_confidence: float | None = None
+    garment_detector_model: str | None = None
+    suggested_category: str | None = None
+    prediction_confidence: float | None = None
+    category_suggestion_source: str
+    requires_manual_confirmation: bool = True
+
+
+class OutfitPiece(BaseModel):
+    id: str
+    name: str
+    category: str
+    photo_url: str | None = None
+    dominant_color_name: str
+    dominant_color_hex: str
+    missing_from_wardrobe: bool = False
+
+
+class PairwiseBreakdown(BaseModel):
+    pair_id: str
+    left_item_id: str
+    right_item_id: str
+    left_name: str
+    right_name: str
+    score: float
+    color_harmony: float | None
+    category_rule_score: float
+
+
+class ScoreBreakdown(BaseModel):
+    compatibility: float
+    compatibility_source: str
+    context: float | None
+    context_source: str
+    context_status: str | None = None
+    preference: float | None
+    preference_method: str
+    preference_source: str
+    final: float
+    final_source: str
+    weights_used: dict[str, float]
+
+
+class RankedOutfitResponse(BaseModel):
+    outfit_id: str
+    rank: int
+    template_id: str
+    pieces: list[OutfitPiece]
+    scores: ScoreBreakdown
+    feedback_action: Literal["like", "dislike"] | None = None
+    is_saved: bool = False
+    saved_outfit_record_id: str | None = None
+    pairwise: list[PairwiseBreakdown]
+    explanation: str
+
+
+class WardrobeGapSuggestion(BaseModel):
+    has_gap: bool
+    recommended_category: str | None = None
+    headline: str
+    plain_explanation: str
+    unlocked_combinations: int
+    baseline_combinations: int
+    projected_combinations: int
+    unlocked_templates: list[str]
+    gap_score: float | None = None
+    redundancy_score: float | None = None
+    wus_score: float | None = None
+    wus_status: str | None = None
+    wus_improves: bool | None = None
+    wus_config_ref: str | None = None
+    wus_components: dict[str, float] = Field(default_factory=dict)
+    wus_contributions: dict[str, float] = Field(default_factory=dict)
+    wus_missing: list[dict[str, str]] = Field(default_factory=list)
+    source_label: str
+    source_module: str
+    alternative_gaps: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class RecommendationResponse(BaseModel):
+    user_id: str
+    occasion: str
+    occasion_label: str
+    scoring_label: str
+    total_valid_candidates: int
+    returned_count: int
+    outfits: list[RankedOutfitResponse]
+    gap: WardrobeGapSuggestion
+    empty_reason: str | None = None
+    missing_categories: list[str] = Field(default_factory=list)
+    pipeline_summary: dict[str, str]
+    rerank_summary: dict[str, Any] | None = None
+
+
+class FeedbackRequest(BaseModel):
+    outfit_id: str = Field(min_length=1, max_length=120)
+    action: Literal["like", "dislike", "clear"]
+
+
+class FeedbackResponse(BaseModel):
+    event_id: str
+    user_id: str
+    outfit_id: str
+    action: str
+    occurred_at: str
+
+
+class SaveOutfitRequest(BaseModel):
+    outfit_id: str = Field(min_length=1, max_length=120)
+    occasion: str = Field(min_length=1, max_length=64)
+    name: str | None = Field(default=None, max_length=100)
+    notes: str = Field(default="", max_length=300)
+
+
+class SavedOutfitUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    notes: str | None = Field(default=None, max_length=300)
+
+
+class SavedOutfitRecord(BaseModel):
+    id: str
+    user_id: str
+    outfit_id: str
+    name: str
+    occasion: str
+    template_id: str
+    notes: str
+    pieces: list[OutfitPiece]
+    has_missing_items: bool
+    missing_item_names: list[str]
+    score_snapshot: dict[str, Any]
+    created_at: str
+    updated_at: str
+
+
+class FeedbackHistoryItem(BaseModel):
+    event_id: str
+    target_type: str
+    target_id: str
+    action: str
+    occurred_at: str
+    source: str
+
+
+class AdminUserSummary(BaseModel):
+    id: str
+    name: str
+    email: str
+    role: Literal["user", "admin"]
+    account_kind: Literal["registered", "demo", "legacy_archive"]
+    status: Literal["active", "disabled"]
+    disabled_reason: str | None = None
+    disabled_at: str | None = None
+    created_at: str
+    last_login_at: str | None = None
+    wardrobe_count: int
+    saved_outfit_count: int
+    feedback_count: int
+    active_sessions: int
+
+
+class AdminAuditEventRecord(BaseModel):
+    id: str
+    admin_user_id: str
+    admin_name: str
+    admin_email: str
+    target_user_id: str
+    target_name: str
+    target_email: str
+    action: str
+    reason: str
+    occurred_at: str
+
+
+class AdminUserDetailResponse(BaseModel):
+    user: AdminUserSummary
+    preferences: dict[str, Any]
+    wardrobe_items: list[GarmentItem]
+    saved_outfits: list[SavedOutfitRecord]
+    feedback_events: list[FeedbackHistoryItem]
+    audit_events: list[AdminAuditEventRecord]
+
+
+class AdminDisableAccountRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class AdminReactivateAccountRequest(BaseModel):
+    reason: str = Field(default="Reactivated by administrator", min_length=3, max_length=300)
+
+
+class CapabilityStatusItem(BaseModel):
+    id: str
+    milestone: str
+    name: str
+    status: Literal["connected_wardiq", "demo_rules", "waiting_artifact"]
+    status_label: str
+    module_or_provider: str
+    detail: str
+
+
+class ProjectStatusResponse(BaseModel):
+    app_name: str
+    adapter_path: str
+    adapter_provider: str
+    wardiq_package_installed: bool
+    wardiq_package_path: str | None
+    category_checkpoint_active: bool
+    category_checkpoint_note: str
+    storage_backend: str
+    schema_version: int
+    counts: dict[str, int]
+    capabilities: list[CapabilityStatusItem]
+    waiting_on_team: list[str]
+    m5_swap_instructions: str
+
+
+class MetadataResponse(BaseModel):
+    categories: list[dict[str, Any]]
+    occasions: list[dict[str, str]]
+    style_tags: list[str]
+    demo_templates: list[DemoTemplateSummary]
+    upload_limits: dict[str, Any]
+    auth_policy: dict[str, Any]
