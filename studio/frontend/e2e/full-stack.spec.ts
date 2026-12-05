@@ -274,7 +274,9 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await expect(adminPage.getByRole("heading", { name: "Admin Dashboard" })).toBeVisible();
     await adminPage.getByPlaceholder(/Search users/i).fill("amina-e2e");
     await expect(adminPage.getByText("Amina Studio")).toBeVisible();
-    await adminPage.getByRole("button", { name: "Inspect" }).click();
+    const aminaRow = adminPage.getByRole("row").filter({ hasText: "amina-e2e@example.com" });
+    await expect(aminaRow).toHaveCount(1);
+    await aminaRow.getByRole("button", { name: "Inspect", exact: true }).click();
     await expect(adminPage.getByText(/Wardrobe \(4 garments/i)).toBeVisible();
     await expect(adminPage.getByText(/Feedback History \(1\)/i)).toBeVisible();
     await adminPage.waitForFunction(() => {
