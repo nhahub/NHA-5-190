@@ -25,10 +25,15 @@ export class ApiError extends Error {
 }
 
 let activeCsrfToken: string | null = null;
+let activeSessionGeneration = 0;
 let authInvalidHandler: ((reason: string, authCode: string | null) => void) | null = null;
 
 export function setCsrfToken(token: string | null) {
   activeCsrfToken = token;
+}
+
+export function setSessionGeneration(generation: number) {
+  activeSessionGeneration = generation;
 }
 
 export function setAuthInvalidHandler(handler: ((reason: string, authCode: string | null) => void) | null) {
@@ -40,6 +45,7 @@ async function request<T>(
   init: RequestInit = {},
   options: { skipAuthRedirect?: boolean } = {}
 ): Promise<T> {
+  const reqSessionGeneration = activeSessionGeneration;
   const method = (init.method || "GET").toUpperCase();
   const headers = new Headers(init.headers || undefined);
 
@@ -80,6 +86,7 @@ async function request<T>(
     if (
       !options.skipAuthRedirect &&
       authInvalidHandler &&
+      reqSessionGeneration === activeSessionGeneration &&
       (response.status === 401 || (response.status === 403 && authCode === "account_disabled"))
     ) {
       authInvalidHandler(detail, authCode);

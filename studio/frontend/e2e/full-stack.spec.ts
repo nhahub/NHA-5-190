@@ -178,10 +178,12 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page.getByRole("heading", { name: "Edited Tote" })).toHaveCount(0);
 
-    // Recommendations: verify 2+ ranked outfits, Save #1, Like #2 -> verify feedback persists
+    // Recommendations: verify 2+ ranked outfits, untagged garments show explicit null context & preference, Save #1, Dislike #1 -> ranking flips live
     await page.getByRole("button", { name: "Recommendations" }).click();
     const outfitCards = page.locator("article.outfit-card");
     await expect(outfitCards).toHaveCount(2);
+    // Amina uploaded without selecting optional context tags -> both Context and Preference must be "— No evidence"
+    await expect(outfitCards.first().getByText("— No evidence")).toHaveCount(2);
 
     await outfitCards.first().getByRole("button", { name: "Save" }).click();
     await expect(outfitCards.first().getByRole("button", { name: "Saved" })).toBeVisible();

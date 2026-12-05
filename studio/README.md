@@ -62,6 +62,33 @@ Open **http://127.0.0.1:5173** in your browser.
 
 ---
 
+## 2A. Isolated Production-Build Local Demo (Single Address: `http://127.0.0.1:8000`)
+
+To serve the compiled React frontend and FastAPI backend from one localhost address using isolated temporary storage (never touching your local SQLite database or private photos), run from the repository root:
+
+```powershell
+# 1. Build the frontend bundle
+Set-Location studio/frontend
+npm.cmd ci
+npm.cmd run build
+Set-Location ../..
+
+# 2. Point FastAPI to the built frontend and an isolated temporary DB + upload directory
+$demoRoot = Join-Path $env:TEMP "wardiq-studio-demo"
+$env:PYTHONPATH = (Resolve-Path src).Path
+$env:WARDIQ_STUDIO_DB_PATH = Join-Path $demoRoot "studio.db"
+$env:WARDIQ_STUDIO_STORAGE_DIR = Join-Path $demoRoot "uploads"
+$env:WARDIQ_STUDIO_FRONTEND_DIST = (Resolve-Path studio/frontend/dist).Path
+
+# 3. Start FastAPI from studio/backend
+Set-Location studio/backend
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open **http://127.0.0.1:8000** in your browser.
+
+---
+
 ## 2B. Run with Docker (Single Local Address: `http://127.0.0.1:8000`)
 
 `studio/Dockerfile`, `studio/Dockerfile.dockerignore`, and `studio/compose.yaml` build directly from the repository checkout (`context: ..`, `dockerfile: studio/Dockerfile`) and serve both the built SPA and FastAPI at **http://127.0.0.1:8000**. SQLite (`/data/db`), uploaded photos (`/data/uploads`), and the CLIP cache (`/data/hf_cache`) stay in persistent Docker volumes outside the image.
@@ -105,9 +132,10 @@ Fixture file: `studio/backend/tests/fixtures/prepared_wardrobe_v1.json`.
 
 ## 4. Admin & Operational CLI Commands
 
-Registration in the web UI always creates a standard `user` account. Admin creation and local password resets run strictly through the backend CLI (`studio/backend`):
+Registration in the web UI always creates a standard `user` account. Admin creation and local password resets run strictly through the backend CLI from `studio/backend` (add `--db-path <path>` or set `WARDIQ_STUDIO_DB_PATH` / `WARDIQ_STUDIO_STORAGE_DIR` to target a non-default database):
 
 ```powershell
+Set-Location studio/backend
 python -m app.cli create-admin --email admin@wardiq.local --name "Project Admin"
 python -m app.cli create-admin --email existing@example.com --promote
 python -m app.cli reset-password --email user@example.com
@@ -148,27 +176,36 @@ All ML calls are centralized in `studio/backend/app/pipeline_adapter.py` (`Wardi
 
 ## 6. Verification Commands
 
+Run from the repository root (run Playwright suites sequentially so they do not overwrite each other's `test-results/`):
+
 ```powershell
-# Focused Studio backend tests (auth, CSRF, ownership, admin, upload validation, garment check, M3/M4/WUS)
+# 1. Focused Studio backend tests (auth, CSRF, ownership, admin, upload validation, garment check, M3/M4/WUS)
 $env:PYTHONPATH = (Resolve-Path src).Path
-python -m pytest -v studio/backend/tests/test_api.py
+Set-Location studio/backend
+python -m pytest -v tests/test_api.py
+Set-Location ../..
 
-# Focused core WARDIQ ML tests
+# 2. Focused core WARDIQ ML tests & repository quality checks
 python -m pytest -q tests/test_candidate_generator.py tests/test_ocs.py tests/test_preferences.py tests/test_context_scoring.py tests/test_rerank.py tests/test_gap_analysis.py tests/test_wus.py tests/test_wus_integration.py
+python -m ruff check src tests
+python -m mypy src/wardiq
 
-# Frontend TypeScript check & production build
+# 3. Frontend TypeScript check & production build
 Set-Location studio/frontend
 npm.cmd ci
 npm.cmd run build
 
-# Playwright deterministic UI E2E tests (mocked APIs — no external model weights required)
+# 4. Playwright deterministic UI E2E tests (mocked APIs — UI/a11y/race checks only, NOT model validation)
 npm.cmd run test:e2e:mocked
 
-# Playwright real-ML full-stack E2E tests (requires pinned CLIP model cache/download; uses isolated temp DB/uploads)
+# 5. Playwright real-ML full-stack E2E tests (requires pinned CLIP model cache/download; uses isolated temp DB/uploads)
 npm.cmd run test:e2e:real-ml
+
+# Or run both Playwright projects sequentially in one command:
+npm.cmd run test:e2e
 ```
 
-> **Browser note:** On Windows hosts without a downloaded Playwright Chromium binary, `playwright.config.ts` automatically uses Microsoft Edge (`channel: "msedge"`) if installed. On Linux/CI or to use bundled Chromium, run `npx playwright install chromium` and optionally set `PLAYWRIGHT_CHANNEL=chromium`.
+> **Browser note:** On Windows hosts without a downloaded Playwright Chromium binary, `playwright.config.ts` automatically uses Microsoft Edge (`msedge`) if installed. To override explicitly, set `PLAYWRIGHT_CHANNEL=msedge`, `PLAYWRIGHT_CHANNEL=chrome`, or `PLAYWRIGHT_CHANNEL=chromium` (after `npx playwright install chromium`).
 
 ---
 

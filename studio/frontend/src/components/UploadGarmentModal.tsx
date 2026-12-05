@@ -48,7 +48,7 @@ export function UploadGarmentModal({
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("");
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
-  const [selectedTags, setSelectedTags] = useState<string[]>(["smart_casual"]);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   const inspectSeqRef = useRef(0);
   const submittingRef = useRef(false);
@@ -68,7 +68,7 @@ export function UploadGarmentModal({
       setItemName("");
       setCategory("");
       setCategoryConfirmed(false);
-      setSelectedTags(["smart_casual"]);
+      setSelectedTags([]);
       return;
     }
     const prevActive = document.activeElement as HTMLElement | null;

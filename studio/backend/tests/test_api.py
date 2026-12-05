@@ -919,3 +919,84 @@ def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
         )
         assert del_a.status_code == 400
         assert "audit log" in del_a.json()["detail"].lower()
+
+
+def test_empty_upload_style_tags_yields_null_context_while_explicit_tag_scores(app_factory) -> None:
+    """Uploading without explicit context tags must leave context_score=None downstream.
+
+    Explicitly tagging a garment must activate WARDIQ M4 ContextScorer, and curated demo
+    seed profiles must preserve their intentional seed tags.
+    """
+    build, _db_path, _storage_dir = app_factory
+    app = build()
+    with TestClient(app) as client, TestClient(app) as demo_client:
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "name": "No Tag User",
+                "email": "notags@example.com",
+                "password": "no tags passphrase 2026",
+            },
+        ).json()
+        csrf = reg["csrf_token"]
+
+        top = client.post(
+            "/api/wardrobe/items",
+            files={"file": ("top.jpg", _seed_photo_bytes("nadia_top_white_tee.jpg"), "image/jpeg")},
+            data={"name": "Plain White Tee", "category": "top", "style_tags": "[]"},
+            headers=_csrf_headers(csrf),
+        )
+        assert top.status_code == 201
+        assert top.json()["style_tags"] == []
+
+        bottom = client.post(
+            "/api/wardrobe/items",
+            files={"file": ("bottom.jpg", _seed_photo_bytes("nadia_bottom_black_trousers.jpg"), "image/jpeg")},
+            data={"name": "Plain Black Trousers", "category": "bottom", "style_tags": ""},
+            headers=_csrf_headers(csrf),
+        )
+        assert bottom.status_code == 201
+        assert bottom.json()["style_tags"] == []
+
+        shoe = client.post(
+            "/api/wardrobe/items",
+            files={"file": ("shoe.jpg", _seed_photo_bytes("nadia_shoe_black_loafers.jpg"), "image/jpeg")},
+            data={"name": "Plain Loafers", "category": "footwear"},
+            headers=_csrf_headers(csrf),
+        )
+        assert shoe.status_code == 201
+        assert shoe.json()["style_tags"] == []
+
+        # Default occasion / user preferences must NOT become silent garment context evidence
+        recs_untagged = client.get("/api/recommendations?occasion=smart_casual")
+        assert recs_untagged.status_code == 200
+        outfits_untagged = recs_untagged.json()["outfits"]
+        assert len(outfits_untagged) == 1
+        assert outfits_untagged[0]["scores"]["context"] is None
+        assert outfits_untagged[0]["scores"]["context_status"] == "unavailable"
+        assert "context" not in outfits_untagged[0]["scores"]["weights_used"]
+
+        # Explicitly selecting a style tag activates ContextScorer for that occasion
+        patched = client.patch(
+            f"/api/wardrobe/items/{top.json()['id']}",
+            json={"style_tags": ["smart_casual"]},
+            headers=_csrf_headers(csrf),
+        )
+        assert patched.status_code == 200
+        assert patched.json()["style_tags"] == ["smart_casual"]
+
+        recs_tagged = client.get("/api/recommendations?occasion=smart_casual")
+        assert recs_tagged.status_code == 200
+        outfits_tagged = recs_tagged.json()["outfits"]
+        assert len(outfits_tagged) == 1
+        assert isinstance(outfits_tagged[0]["scores"]["context"], float)
+        assert 0.0 <= outfits_tagged[0]["scores"]["context"] <= 1.0
+        assert outfits_tagged[0]["scores"]["context_status"] == "available"
+        assert "context" in outfits_tagged[0]["scores"]["weights_used"]
+
+        # Curated demo seed items preserve their intentional seed tags
+        demo_start = demo_client.post("/api/demo/start", json={"template_id": "nadia_capsule"})
+        assert demo_start.status_code == 201
+        demo_items = demo_client.get("/api/wardrobe/items").json()
+        assert len(demo_items) >= 6
+        assert all(len(item["style_tags"]) > 0 for item in demo_items)

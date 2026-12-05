@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Eye, EyeOff, Lock, Sparkles, UserPlus } from "lucide-react";
 import { api } from "../api";
 import type { AuthSessionResponse, DemoTemplateSummary, MetadataResponse } from "../types";
@@ -19,6 +19,17 @@ export function AuthView({ metadata, bannerNotice, onAuthenticated }: AuthViewPr
   const [submitting, setSubmitting] = useState(false);
   const [demoLoadingId, setDemoLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const authReqSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      authReqSeqRef.current += 1;
+    };
+  }, []);
 
   const minPw = metadata.auth_policy.min_password_length;
 
@@ -43,6 +54,7 @@ export function AuthView({ metadata, bannerNotice, onAuthenticated }: AuthViewPr
       return;
     }
 
+    const reqSeq = ++authReqSeqRef.current;
     setSubmitting(true);
     try {
       if (mode === "register") {
@@ -51,34 +63,44 @@ export function AuthView({ metadata, bannerNotice, onAuthenticated }: AuthViewPr
           email: email.trim(),
           password,
         });
+        if (!mountedRef.current || reqSeq !== authReqSeqRef.current) return;
         onAuthenticated(session, `Welcome to WARDIQ Studio, ${session.user.name}.`);
       } else {
         const session = await api.login({
           email: email.trim(),
           password,
         });
+        if (!mountedRef.current || reqSeq !== authReqSeqRef.current) return;
         onAuthenticated(session, `Signed in as ${session.user.name}.`);
       }
     } catch (err) {
+      if (!mountedRef.current || reqSeq !== authReqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Authentication failed. Please try again.");
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current && reqSeq === authReqSeqRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
   const handleTryDemo = async (tpl: DemoTemplateSummary) => {
     setError(null);
+    const reqSeq = ++authReqSeqRef.current;
     setDemoLoadingId(tpl.id);
     try {
       const session = await api.startDemo(tpl.id);
+      if (!mountedRef.current || reqSeq !== authReqSeqRef.current) return;
       onAuthenticated(
         session,
         `Started isolated temporary demo session for ${tpl.name}.`
       );
     } catch (err) {
+      if (!mountedRef.current || reqSeq !== authReqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Could not start demo session.");
     } finally {
-      setDemoLoadingId(null);
+      if (mountedRef.current && reqSeq === authReqSeqRef.current) {
+        setDemoLoadingId(null);
+      }
     }
   };
 

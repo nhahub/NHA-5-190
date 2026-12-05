@@ -401,20 +401,25 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
       });
     });
 
+    const submittedStyleTags: string[][] = [];
     await page.route("**/api/wardrobe/items", async (route) => {
       if (route.request().method() === "POST") {
         uploadCalls += 1;
+        const rawBody = route.request().postDataBuffer()?.toString("utf-8") ?? "";
+        const match = rawBody.match(/name="style_tags"\r?\n\r?\n([^\r\n]+)/);
+        const parsedTags = match ? (JSON.parse(match[1]) as string[]) : [];
+        submittedStyleTags.push(parsedTags);
         await new Promise((r) => setTimeout(r, 250));
         return route.fulfill({
           status: 201,
           contentType: "application/json",
           body: JSON.stringify({
-            id: "item_saved_1",
+            id: `item_saved_${uploadCalls}`,
             user_id: MOCK_USER.id,
             name: "Nadia Top White Tee",
             category: "top",
-            style_tags: [],
-            photo_url: "/api/media/item_saved_1",
+            style_tags: parsedTags,
+            photo_url: `/api/media/item_saved_${uploadCalls}`,
             dominant_color_name: "White",
             dominant_color_hex: "#f5f5f5",
             color_palette: [{ L: 95, a: 0, b: 0, proportion: 1, hex: "#f5f5f5", name: "White" }],
@@ -441,6 +446,18 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
+    // Optional context tags must start completely empty (no automatic smart_casual)
+    await expect(dialog.locator('button.tag-toggle[aria-pressed="true"]')).toHaveCount(0);
+
+    // Select a tag, close, and reopen -> tags must reset back to empty
+    await dialog.getByRole("button", { name: "evening" }).click();
+    await expect(dialog.locator('button.tag-toggle[aria-pressed="true"]')).toHaveCount(1);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('button.tag-toggle[aria-pressed="true"]')).toHaveCount(0);
+
     const samplePath = path.join(SEED_ASSETS_DIR, "nadia_top_white_tee.jpg");
     // 1. Non-clothing error shown clearly, Save stays disabled
     await dialog.locator("#garment-photo-input").setInputFiles(samplePath);
@@ -451,7 +468,7 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await dialog.locator("#garment-photo-input").setInputFiles(path.join(SEED_ASSETS_DIR, "nadia_bottom_black_trousers.jpg"));
     await expect(dialog.getByRole("alert")).toContainText(/clearer photo/i);
 
-    // 3. Accepted garment -> manual category confirmation required -> double-click only sends 1 POST
+    // 3. Accepted garment -> manual category confirmation required -> double-click only sends 1 POST with empty style_tags
     await dialog.locator("#garment-photo-input").setInputFiles(samplePath);
     await expect(dialog.getByText(/Photo verified/i)).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Save to wardrobe" })).toBeDisabled();
@@ -463,6 +480,20 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await saveBtn.dblclick();
     await expect(dialog).toBeHidden();
     expect(uploadCalls).toBe(1);
+    expect(submittedStyleTags[0]).toEqual([]);
+
+    // 4. Reopen modal -> still empty; explicitly select "tailored" -> submits ["tailored"]
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('button.tag-toggle[aria-pressed="true"]')).toHaveCount(0);
+    await dialog.locator("#garment-photo-input").setInputFiles(samplePath);
+    await expect(dialog.getByText(/Photo verified/i)).toBeVisible();
+    await dialog.locator("#garment-category").selectOption("top");
+    await dialog.getByRole("button", { name: "tailored" }).click();
+    await dialog.getByRole("button", { name: "Save to wardrobe" }).click();
+    await expect(dialog).toBeHidden();
+    expect(uploadCalls).toBe(2);
+    expect(submittedStyleTags[1]).toEqual(["tailored"]);
   });
 
   test("honest model labels, explicit null scores, provisional WUS disclosure, keyboard Escape, and mobile 390px layout", async ({
@@ -590,5 +621,380 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await page.getByRole("button", { name: "Settings" }).click();
     const settingsOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(settingsOverflow).toBeLessThanOrEqual(2);
+  });
+
+  function buildTwoOutfitRecs(
+    userId: string,
+    first: { id: string; pieceName: string; final: number; feedback: "like" | "dislike" | null; pref: number | null },
+    second: { id: string; pieceName: string; final: number; feedback: "like" | "dislike" | null; pref: number | null }
+  ) {
+    const makeOutfit = (
+      rank: number,
+      spec: { id: string; pieceName: string; final: number; feedback: "like" | "dislike" | null; pref: number | null }
+    ) => ({
+      outfit_id: spec.id,
+      rank,
+      template_id: "separates_core",
+      pieces: [
+        {
+          id: `${spec.id}_p1`,
+          name: spec.pieceName,
+          category: "top",
+          photo_url: null,
+          dominant_color_name: "Ivory",
+          dominant_color_hex: "#f2efe9",
+          missing_from_wardrobe: false,
+        },
+      ],
+      scores: {
+        compatibility: 0.72,
+        compatibility_source: "Connected: wardiq.compatibility.rule_baseline + pair_features_v1",
+        context: null,
+        context_source: "Connected: wardiq.personalization.context (configs/m4/context_scoring_v1.json@1.0.0)",
+        context_status: "unavailable",
+        preference: spec.pref,
+        preference_method: spec.pref === null ? "no_evidence" : "direct_outfit",
+        preference_source: "Connected: wardiq.personalization.preferences",
+        final: spec.final,
+        final_source: "Connected: wardiq.personalization.rerank (wardiq.rerank.v1:0.6/0.3/0.1)",
+        weights_used: spec.pref === null ? { compatibility: 1.0 } : { compatibility: 0.67, preference: 0.33 },
+      },
+      feedback_action: spec.feedback,
+      is_saved: false,
+      saved_outfit_record_id: null,
+      pairwise: [],
+      explanation: "Mocked UI test outfit.",
+    });
+
+    return {
+      user_id: userId,
+      occasion: "smart_casual",
+      occasion_label: "Smart Casual",
+      scoring_label: "Connected: WARDIQ M3 & M4 (mocked UI test)",
+      total_valid_candidates: 2,
+      returned_count: 2,
+      outfits: [makeOutfit(1, first), makeOutfit(2, second)],
+      gap: {
+        has_gap: false,
+        recommended_category: null,
+        headline: "Complete core wardrobe",
+        plain_explanation: "Mocked UI test gap.",
+        unlocked_combinations: 0,
+        baseline_combinations: 2,
+        projected_combinations: 2,
+        unlocked_templates: [],
+        gap_score: null,
+        redundancy_score: null,
+        wus_score: null,
+        wus_status: "unscorable",
+        wus_improves: null,
+        wus_config_ref: "configs/m4/wus.json@0.1.0",
+        wus_components: {},
+        wus_contributions: {},
+        wus_missing: [],
+        source_label: "Connected: WARDIQ M4 Gap Analysis + WUS",
+        source_module: "wardiq.personalization.gap_analysis",
+        alternative_gaps: [],
+      },
+      empty_reason: null,
+      missing_categories: [],
+      pipeline_summary: { pairwise_scoring: "mocked" },
+    };
+  }
+
+  test("delayed feedback /api/auth/me response completing after logout does not restore signed-in UI", async ({
+    page,
+  }) => {
+    let feedbackSubmitted = false;
+    let releaseDelayedMe!: () => void;
+    const delayedMeGate = new Promise<void>((resolve) => {
+      releaseDelayedMe = resolve;
+    });
+    let delayedMeStartedResolve!: () => void;
+    const delayedMeStarted = new Promise<void>((resolve) => {
+      delayedMeStartedResolve = resolve;
+    });
+    let meReleaseCompleted = false;
+
+    const initialRecs = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_a1", pieceName: "Salma Ivory Shirt", final: 0.8, feedback: null, pref: null },
+      { id: "cand_a2", pieceName: "Salma Navy Knit", final: 0.72, feedback: null, pref: null }
+    );
+    const likedRecs = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_a2", pieceName: "Salma Navy Knit", final: 0.89, feedback: "like", pref: 1.0 },
+      { id: "cand_a1", pieceName: "Salma Ivory Shirt", final: 0.8, feedback: null, pref: null }
+    );
+
+    await setupSignedInMocks(page, { recommendations: initialRecs });
+    await page.unroute("**/api/auth/me");
+    await page.unroute("**/api/recommendations**");
+
+    await page.route("**/api/auth/me", async (route) => {
+      if (feedbackSubmitted) {
+        delayedMeStartedResolve();
+        await delayedMeGate;
+        meReleaseCompleted = true;
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          user: { ...MOCK_USER, feedback_count: feedbackSubmitted ? 1 : 0 },
+          csrf_token: "mock-csrf-a",
+          session_expires_at: "2026-12-12T10:00:00+00:00",
+        }),
+      });
+    });
+
+    await page.route("**/api/recommendations**", async (route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(feedbackSubmitted ? likedRecs : initialRecs),
+      });
+    });
+
+    await page.route("**/api/feedback", async (route) => {
+      feedbackSubmitted = true;
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ recorded: true, outfit_id: "cand_a2", action: "like" }),
+      });
+    });
+
+    await page.route("**/api/auth/logout", async (route) => {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ signed_out: true }),
+      });
+    });
+
+    // 1. Sign in and display outfits
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Salma Mock/i })).toBeVisible();
+    await expect(page.getByText("Salma Navy Knit")).toBeVisible();
+
+    // 2-3. Click Like on Outfit #2 -> hold the feedback handler's subsequent /api/auth/me
+    await page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Like", exact: true }).click();
+    await delayedMeStarted;
+
+    // 4. Sign out and confirm login screen appears
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByText("You have signed out cleanly.")).toBeVisible();
+
+    // 5-6. Release the delayed successful /api/auth/me response -> signed-in UI MUST NOT return
+    releaseDelayedMe();
+    await expect.poll(() => meReleaseCompleted).toBe(true);
+    await page.waitForTimeout(200);
+
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Salma Mock/i })).toHaveCount(0);
+    await expect(page.getByText("Salma Navy Knit")).toHaveCount(0);
+    await expect(page.locator(".movement-banner")).toHaveCount(0);
+  });
+
+  test("delayed old-account response completing after signing into another account does not overwrite newer account", async ({
+    page,
+  }) => {
+    const USER_B = {
+      ...MOCK_USER,
+      id: "usr_mock_2",
+      name: "Karim Second",
+      email: "karim@example.com",
+      wardrobe_count: 1,
+      feedback_count: 0,
+    };
+
+    let activeAccount: "A" | "B" | "none" = "A";
+    let feedbackSubmittedForA = false;
+    let delayedAStartedResolve!: () => void;
+    const delayedAStarted = new Promise<void>((resolve) => {
+      delayedAStartedResolve = resolve;
+    });
+    let releaseDelayedA!: () => void;
+    const delayedAGate = new Promise<void>((resolve) => {
+      releaseDelayedA = resolve;
+    });
+    let delayedAReleased = false;
+
+    const recsA = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_a1", pieceName: "Salma Private Blazer", final: 0.78, feedback: null, pref: null },
+      { id: "cand_a2", pieceName: "Salma Private Knit", final: 0.71, feedback: null, pref: null }
+    );
+    const recsALiked = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_a2", pieceName: "Salma Private Knit", final: 0.88, feedback: "like", pref: 1.0 },
+      { id: "cand_a1", pieceName: "Salma Private Blazer", final: 0.78, feedback: null, pref: null }
+    );
+    const recsB = buildTwoOutfitRecs(
+      USER_B.id,
+      { id: "cand_b1", pieceName: "Karim Linen Jacket", final: 0.82, feedback: null, pref: null },
+      { id: "cand_b2", pieceName: "Karim Olive Chinos", final: 0.75, feedback: null, pref: null }
+    );
+
+    await setupSignedInMocks(page, { recommendations: recsA });
+    await page.unroute("**/api/auth/me");
+    await page.unroute("**/api/recommendations**");
+
+    await page.route("**/api/auth/me", async (route) => {
+      if (activeAccount === "A" && feedbackSubmittedForA) {
+        feedbackSubmittedForA = false;
+        delayedAStartedResolve();
+        await delayedAGate;
+        delayedAReleased = true;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user: { ...MOCK_USER, feedback_count: 1 },
+            csrf_token: "stale-csrf-a",
+            session_expires_at: "2026-12-12T10:00:00+00:00",
+          }),
+        });
+      }
+      if (activeAccount === "B") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user: USER_B,
+            csrf_token: "fresh-csrf-b",
+            session_expires_at: "2026-12-12T10:00:00+00:00",
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          user: MOCK_USER,
+          csrf_token: "csrf-a",
+          session_expires_at: "2026-12-12T10:00:00+00:00",
+        }),
+      });
+    });
+
+    await page.route("**/api/recommendations**", async (route) => {
+      if (activeAccount === "A" && feedbackSubmittedForA) {
+        await delayedAGate;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(recsALiked),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(activeAccount === "B" ? recsB : recsA),
+      });
+    });
+
+    await page.route("**/api/feedback", async (route) => {
+      feedbackSubmittedForA = true;
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ recorded: true, outfit_id: "cand_a2", action: "like" }),
+      });
+    });
+
+    await page.route("**/api/auth/logout", async (route) => {
+      activeAccount = "none";
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ signed_out: true }),
+      });
+    });
+
+    await page.route("**/api/auth/login", async (route) => {
+      activeAccount = "B";
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          user: USER_B,
+          csrf_token: "fresh-csrf-b",
+          session_expires_at: "2026-12-12T10:00:00+00:00",
+        }),
+      });
+    });
+
+    // User A signs in and triggers a Like whose follow-up /api/auth/me hangs
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Salma Mock/i })).toBeVisible();
+    await page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Like", exact: true }).click();
+    await delayedAStarted;
+
+    // User A signs out and User B immediately signs in
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await page.getByLabel("Email address").fill("karim@example.com");
+    await page.getByLabel("Password", { exact: true }).fill("karim passphrase 2026");
+    await page.getByRole("button", { name: "Sign in" }).last().click();
+
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Karim Second/i })).toBeVisible();
+    await expect(page.getByText("Karim Linen Jacket")).toBeVisible();
+
+    // Release User A's delayed response -> User B's workspace MUST stay intact with zero User A data
+    releaseDelayedA();
+    await expect.poll(() => delayedAReleased).toBe(true);
+    await page.waitForTimeout(200);
+
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Karim Second/i })).toBeVisible();
+    await expect(page.getByText("Karim Linen Jacket")).toBeVisible();
+    await expect(page.getByText("Salma Mock")).toHaveCount(0);
+    await expect(page.getByText("Salma Private Blazer")).toHaveCount(0);
+    await expect(page.getByText("Salma Private Knit")).toHaveCount(0);
+    await expect(page.locator(".movement-banner")).toHaveCount(0);
+  });
+
+  test("normal Like feedback updates ranking order and movement banner cleanly", async ({ page }) => {
+    let liked = false;
+    const beforeRecs = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_r1", pieceName: "Sand Trench Look", final: 0.79, feedback: null, pref: null },
+      { id: "cand_r2", pieceName: "Charcoal Knit Look", final: 0.74, feedback: null, pref: null }
+    );
+    const afterRecs = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_r2", pieceName: "Charcoal Knit Look", final: 0.88, feedback: "like", pref: 1.0 },
+      { id: "cand_r1", pieceName: "Sand Trench Look", final: 0.79, feedback: null, pref: null }
+    );
+
+    await setupSignedInMocks(page, { recommendations: beforeRecs });
+    await page.unroute("**/api/recommendations**");
+    await page.route("**/api/recommendations**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(liked ? afterRecs : beforeRecs),
+      })
+    );
+    await page.route("**/api/feedback", (route) => {
+      liked = true;
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ recorded: true, outfit_id: "cand_r2", action: "like" }),
+      });
+    });
+
+    await page.goto("/");
+    const cards = page.locator("article.outfit-card");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toContainText("Sand Trench Look");
+
+    await cards.nth(1).getByRole("button", { name: "Like", exact: true }).click();
+    await expect(page.locator(".movement-banner")).toContainText("Liking Outfit #2 moved it UP 1 spot to #1.");
+    await expect(cards.first()).toContainText("Charcoal Knit Look");
+    await expect(cards.first().getByRole("button", { name: "Liked", exact: true })).toBeVisible();
   });
 });

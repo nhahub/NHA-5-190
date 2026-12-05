@@ -11,7 +11,7 @@ import {
   Shirt,
   Sparkles,
 } from "lucide-react";
-import { ApiError, api, setAuthInvalidHandler, setCsrfToken } from "./api";
+import { ApiError, api, setAuthInvalidHandler, setCsrfToken, setSessionGeneration } from "./api";
 import { AccountSettingsView } from "./components/AccountSettingsView";
 import { AdminView } from "./components/AdminView";
 import { AuthView } from "./components/AuthView";
@@ -89,7 +89,18 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  // Session generation invalidates ALL async callbacks across logout, expiry, deletion, and account switches.
+  const sessionGenRef = useRef(0);
+  // Workspace refresh sequence deduplicates overlapping refreshes within the same active session.
   const workspaceReqSeqRef = useRef(0);
+
+  const advanceSessionGeneration = useCallback(() => {
+    const nextGen = sessionGenRef.current + 1;
+    sessionGenRef.current = nextGen;
+    setSessionGeneration(nextGen);
+    workspaceReqSeqRef.current += 1;
+    return nextGen;
+  }, []);
 
   const navigateTab = useCallback(
     (nextTab: ActiveTab, currentUser: UserPublic | null, replace = false) => {
@@ -119,14 +130,26 @@ export function App() {
     []
   );
 
+  const clearToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const showToast = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3800);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 3800);
   }, []);
 
   const clearSignedInState = useCallback(() => {
-    workspaceReqSeqRef.current += 1;
+    advanceSessionGeneration();
+    clearToast();
     setCsrfToken(null);
     setUser(null);
     setItems([]);
@@ -134,12 +157,19 @@ export function App() {
     setSavedOutfits([]);
     setProjectStatus(null);
     setMovement(null);
+    setWorkspaceLoading(false);
     setWorkspaceError(null);
     setRecommendationsError(null);
     setStatusError(null);
     setPermissionNotice(null);
+    setSubmittingOutfitId(null);
+    setSavingOutfitId(null);
+    setSwitchingDemo(false);
+    setResetting(false);
+    setUploadOpen(false);
+    setResetOpen(false);
     setActiveTab("recommendations");
-  }, []);
+  }, [advanceSessionGeneration, clearToast]);
 
   useEffect(() => {
     setAuthInvalidHandler((reason, authCode) => {
@@ -161,81 +191,85 @@ export function App() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [user, navigateTab]);
 
-  const refreshWorkspace = useCallback(async (selectedOccasion: string) => {
-    const seq = ++workspaceReqSeqRef.current;
-    setWorkspaceLoading(true);
-    setWorkspaceError(null);
-    setRecommendationsError(null);
-    setStatusError(null);
-    try {
-      const [meRes, itemsRes, recsRes, savedRes, statusRes] = await Promise.allSettled([
-        api.getMe(),
-        api.getItems(),
-        api.getRecommendations(selectedOccasion),
-        api.getSavedOutfits(),
-        api.getProjectStatus(),
-      ]);
+  const refreshWorkspace = useCallback(
+    async (selectedOccasion: string, expectedSessionGen?: number) => {
+      const sessionGen = expectedSessionGen ?? sessionGenRef.current;
+      const seq = ++workspaceReqSeqRef.current;
+      setWorkspaceLoading(true);
+      setWorkspaceError(null);
+      setRecommendationsError(null);
+      setStatusError(null);
+      try {
+        const [meRes, itemsRes, recsRes, savedRes, statusRes] = await Promise.allSettled([
+          api.getMe(),
+          api.getItems(),
+          api.getRecommendations(selectedOccasion),
+          api.getSavedOutfits(),
+          api.getProjectStatus(),
+        ]);
 
-      // Ignore stale responses if the user signed out or triggered a newer refresh
-      if (seq !== workspaceReqSeqRef.current) return;
+        // Ignore stale responses if the session changed or a newer refresh started
+        if (sessionGen !== sessionGenRef.current || seq !== workspaceReqSeqRef.current) return;
 
-      if (meRes.status === "fulfilled") {
-        setCsrfToken(meRes.value.csrf_token);
-        setUser(meRes.value.user);
-      } else {
-        const err = meRes.reason;
-        if (err instanceof ApiError && (err.status === 401 || err.authCode === "account_disabled")) {
-          clearSignedInState();
-          setAuthBanner({
-            kind: err.authCode === "account_disabled" ? "error" : "warning",
-            text: err.message,
-          });
-          return;
+        if (meRes.status === "fulfilled") {
+          setCsrfToken(meRes.value.csrf_token);
+          setUser(meRes.value.user);
+        } else {
+          const err = meRes.reason;
+          if (err instanceof ApiError && (err.status === 401 || err.authCode === "account_disabled")) {
+            clearSignedInState();
+            setAuthBanner({
+              kind: err.authCode === "account_disabled" ? "error" : "warning",
+              text: err.message,
+            });
+            return;
+          }
+          setWorkspaceError(
+            err instanceof Error ? err.message : "Could not load account data from the server."
+          );
         }
-        setWorkspaceError(
-          err instanceof Error ? err.message : "Could not load account data from the server."
-        );
-      }
 
-      if (itemsRes.status === "fulfilled") {
-        setItems(itemsRes.value);
-      } else {
-        setWorkspaceError(
-          itemsRes.reason instanceof Error
-            ? itemsRes.reason.message
-            : "Could not load wardrobe items from the server."
-        );
-      }
+        if (itemsRes.status === "fulfilled") {
+          setItems(itemsRes.value);
+        } else {
+          setWorkspaceError(
+            itemsRes.reason instanceof Error
+              ? itemsRes.reason.message
+              : "Could not load wardrobe items from the server."
+          );
+        }
 
-      if (recsRes.status === "fulfilled") {
-        setRecommendations(recsRes.value);
-      } else {
-        setRecommendationsError(
-          recsRes.reason instanceof Error
-            ? recsRes.reason.message
-            : "Recommendations are temporarily unavailable."
-        );
-      }
+        if (recsRes.status === "fulfilled") {
+          setRecommendations(recsRes.value);
+        } else {
+          setRecommendationsError(
+            recsRes.reason instanceof Error
+              ? recsRes.reason.message
+              : "Recommendations are temporarily unavailable."
+          );
+        }
 
-      if (savedRes.status === "fulfilled") {
-        setSavedOutfits(savedRes.value);
-      }
+        if (savedRes.status === "fulfilled") {
+          setSavedOutfits(savedRes.value);
+        }
 
-      if (statusRes.status === "fulfilled") {
-        setProjectStatus(statusRes.value);
-      } else {
-        setStatusError(
-          statusRes.reason instanceof Error
-            ? statusRes.reason.message
-            : "Could not load pipeline status."
-        );
+        if (statusRes.status === "fulfilled") {
+          setProjectStatus(statusRes.value);
+        } else {
+          setStatusError(
+            statusRes.reason instanceof Error
+              ? statusRes.reason.message
+              : "Could not load pipeline status."
+          );
+        }
+      } finally {
+        if (sessionGen === sessionGenRef.current && seq === workspaceReqSeqRef.current) {
+          setWorkspaceLoading(false);
+        }
       }
-    } finally {
-      if (seq === workspaceReqSeqRef.current) {
-        setWorkspaceLoading(false);
-      }
-    }
-  }, [clearSignedInState]);
+    },
+    [clearSignedInState]
+  );
 
   // Bootstrap metadata and check existing HttpOnly session
   useEffect(() => {
@@ -248,17 +282,19 @@ export function App() {
         if (cancelled) return;
         setMetadata(meta);
 
+        const bootGen = sessionGenRef.current;
         try {
           const session = await api.getMe();
-          if (cancelled) return;
+          if (cancelled || bootGen !== sessionGenRef.current) return;
+          const activeGen = advanceSessionGeneration();
           setCsrfToken(session.csrf_token);
           setUser(session.user);
           setOccasion(session.user.default_occasion);
           navigateTab(pathToTab(window.location.pathname), session.user, true);
           setBootLoading(false);
-          await refreshWorkspace(session.user.default_occasion);
+          await refreshWorkspace(session.user.default_occasion, activeGen);
         } catch (err) {
-          if (cancelled) return;
+          if (cancelled || bootGen !== sessionGenRef.current) return;
           if (err instanceof ApiError && err.authCode === "account_disabled") {
             setAuthBanner({ kind: "error", text: err.message });
           } else if (err instanceof ApiError && err.authCode === "session_expired") {
@@ -287,37 +323,61 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [clearSignedInState, navigateTab, refreshWorkspace]);
+  }, [advanceSessionGeneration, clearSignedInState, navigateTab, refreshWorkspace]);
 
   const handleAuthenticated = async (session: AuthSessionResponse, toastMessage: string) => {
+    const activeGen = advanceSessionGeneration();
+    clearToast();
+    setItems([]);
+    setRecommendations(null);
+    setSavedOutfits([]);
+    setProjectStatus(null);
+    setMovement(null);
+    setWorkspaceError(null);
+    setRecommendationsError(null);
+    setStatusError(null);
+    setPermissionNotice(null);
+    setSubmittingOutfitId(null);
+    setSavingOutfitId(null);
+    setSwitchingDemo(false);
+    setResetting(false);
+    setUploadOpen(false);
+    setResetOpen(false);
+
     setAuthBanner(null);
     setCsrfToken(session.csrf_token);
     setUser(session.user);
     setOccasion(session.user.default_occasion);
     const requestedTab = pathToTab(window.location.pathname);
     navigateTab(requestedTab === "admin" ? "admin" : "recommendations", session.user, true);
-    await refreshWorkspace(session.user.default_occasion);
+    await refreshWorkspace(session.user.default_occasion, activeGen);
+    if (activeGen !== sessionGenRef.current) return;
     showToast(toastMessage);
   };
 
   const handleLogout = async () => {
+    // Invalidate all in-flight callbacks from the outgoing session before awaiting server logout.
+    const logoutGen = advanceSessionGeneration();
     try {
       await api.logout();
     } catch {
       // Clear client state regardless
     }
+    if (sessionGenRef.current !== logoutGen) return;
     clearSignedInState();
     setAuthBanner({ kind: "info", text: "You have signed out cleanly." });
   };
 
   const handleChangeOccasion = async (nextOccasion: string) => {
+    const gen = sessionGenRef.current;
     setOccasion(nextOccasion);
     setMovement(null);
-    await refreshWorkspace(nextOccasion);
+    await refreshWorkspace(nextOccasion, gen);
   };
 
   const handleFeedback = async (outfitId: string, action: "like" | "dislike" | "clear") => {
     if (!recommendations) return;
+    const gen = sessionGenRef.current;
     const previousRanks: Record<string, number> = {};
     for (const outfit of recommendations.outfits) {
       previousRanks[outfit.outfit_id] = outfit.rank;
@@ -328,10 +388,13 @@ export function App() {
     setWorkspaceError(null);
     try {
       await api.submitFeedback(outfitId, action);
+      if (gen !== sessionGenRef.current) return;
       const [meRes, nextRecs] = await Promise.all([
         api.getMe(),
         api.getRecommendations(occasion),
       ]);
+      if (gen !== sessionGenRef.current) return;
+      setCsrfToken(meRes.csrf_token);
       setUser(meRes.user);
       setRecommendations(nextRecs);
 
@@ -362,62 +425,93 @@ export function App() {
         headline,
       });
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
+      if (err instanceof ApiError && (err.status === 401 || err.authCode === "account_disabled")) {
+        clearSignedInState();
+        setAuthBanner({
+          kind: err.authCode === "account_disabled" ? "error" : "warning",
+          text: err.message,
+        });
+        return;
+      }
       setWorkspaceError(err instanceof Error ? err.message : "Could not record feedback.");
     } finally {
-      setSubmittingOutfitId(null);
+      if (gen === sessionGenRef.current) {
+        setSubmittingOutfitId(null);
+      }
     }
   };
 
   const handleToggleSaveOutfit = async (outfit: RankedOutfitResponse) => {
+    const gen = sessionGenRef.current;
     setSavingOutfitId(outfit.outfit_id);
     setWorkspaceError(null);
     try {
       if (outfit.is_saved && outfit.saved_outfit_record_id) {
         await api.deleteSavedOutfit(outfit.saved_outfit_record_id);
-        await refreshWorkspace(occasion);
+        if (gen !== sessionGenRef.current) return;
+        await refreshWorkspace(occasion, gen);
+        if (gen !== sessionGenRef.current) return;
         showToast("Removed outfit from Saved Outfits.");
       } else {
         await api.saveOutfit({ outfit_id: outfit.outfit_id, occasion });
-        await refreshWorkspace(occasion);
+        if (gen !== sessionGenRef.current) return;
+        await refreshWorkspace(occasion, gen);
+        if (gen !== sessionGenRef.current) return;
         showToast("Saved outfit to your collection.");
       }
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
       setWorkspaceError(err instanceof Error ? err.message : "Could not update saved outfit.");
     } finally {
-      setSavingOutfitId(null);
+      if (gen === sessionGenRef.current) {
+        setSavingOutfitId(null);
+      }
     }
   };
 
   const handleSwitchDemoTemplate = async (templateId: string) => {
+    const gen = sessionGenRef.current;
     setSwitchingDemo(true);
     setMovement(null);
     try {
       const updated = await api.switchDemoTemplate(templateId);
+      if (gen !== sessionGenRef.current) return;
       setUser(updated);
       setOccasion(updated.default_occasion);
-      await refreshWorkspace(updated.default_occasion);
+      await refreshWorkspace(updated.default_occasion, gen);
+      if (gen !== sessionGenRef.current) return;
       showToast(`Switched temporary demo copy to ${updated.name}.`);
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
       setWorkspaceError(err instanceof Error ? err.message : "Could not switch demo template.");
     } finally {
-      setSwitchingDemo(false);
+      if (gen === sessionGenRef.current) {
+        setSwitchingDemo(false);
+      }
     }
   };
 
   const handleResetDemo = async () => {
+    const gen = sessionGenRef.current;
     setResetting(true);
     try {
       const updated = await api.resetMyDemo();
+      if (gen !== sessionGenRef.current) return;
       setUser(updated);
       setOccasion(updated.default_occasion);
       setMovement(null);
-      await refreshWorkspace(updated.default_occasion);
+      await refreshWorkspace(updated.default_occasion, gen);
+      if (gen !== sessionGenRef.current) return;
       setResetOpen(false);
       showToast("Your temporary demo session has been restored.");
     } catch (err) {
+      if (gen !== sessionGenRef.current) return;
       setWorkspaceError(err instanceof Error ? err.message : "Could not reset demo session.");
     } finally {
-      setResetting(false);
+      if (gen === sessionGenRef.current) {
+        setResetting(false);
+      }
     }
   };
 
@@ -426,15 +520,19 @@ export function App() {
     setUploadOpen(true);
   };
 
-  const handleItemSaved = async (saved: GarmentItem) => {
+  const handleItemSaved = async (saved: GarmentItem, expectedGen: number) => {
+    if (expectedGen !== sessionGenRef.current) return;
     setMovement(null);
-    await refreshWorkspace(occasion);
+    await refreshWorkspace(occasion, expectedGen);
+    if (expectedGen !== sessionGenRef.current) return;
     showToast(`Added "${saved.name}" (${saved.dominant_color_name}) to your wardrobe`);
   };
 
-  const handleWardrobeChanged = async (message: string) => {
+  const handleWardrobeChanged = async (message: string, expectedGen: number) => {
+    if (expectedGen !== sessionGenRef.current) return;
     setMovement(null);
-    await refreshWorkspace(occasion);
+    await refreshWorkspace(occasion, expectedGen);
+    if (expectedGen !== sessionGenRef.current) return;
     showToast(message);
   };
 
@@ -472,6 +570,7 @@ export function App() {
     );
   }
 
+  const renderSessionGen = sessionGenRef.current;
   const isDemo = user.account_kind === "demo";
   const isAdmin = user.role === "admin" && user.account_kind === "registered";
   const currentTemplate = metadata.demo_templates.find((t) => t.id === user.demo_template_id);
@@ -645,12 +744,13 @@ export function App() {
             onFeedback={handleFeedback}
             onToggleSaveOutfit={handleToggleSaveOutfit}
             onOpenUpload={handleOpenUpload}
-            onRetry={() => refreshWorkspace(occasion)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
           />
         )}
 
         {activeTab === "wardrobe" && (
           <WardrobeView
+            key={user.id}
             ownerName={user.name}
             items={items}
             categories={metadata.categories}
@@ -658,32 +758,36 @@ export function App() {
             loading={workspaceLoading}
             error={workspaceError}
             onOpenUpload={handleOpenUpload}
-            onChanged={handleWardrobeChanged}
-            onRetry={() => refreshWorkspace(occasion)}
+            onChanged={(msg) => handleWardrobeChanged(msg, renderSessionGen)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
           />
         )}
 
         {activeTab === "saved" && (
           <SavedOutfitsView
+            key={user.id}
             savedOutfits={savedOutfits}
             categories={metadata.categories}
             occasions={metadata.occasions}
             loading={workspaceLoading}
-            onChanged={handleWardrobeChanged}
+            onChanged={(msg) => handleWardrobeChanged(msg, renderSessionGen)}
             onGoRecommendations={() => navigateTab("recommendations", user)}
           />
         )}
 
         {activeTab === "settings" && (
           <AccountSettingsView
+            key={user.id}
             user={user}
             metadata={metadata}
             onUserUpdated={(updated, msg) => {
+              if (renderSessionGen !== sessionGenRef.current) return;
               setUser(updated);
               setOccasion(updated.default_occasion);
               showToast(msg);
             }}
             onAccountDeleted={() => {
+              if (renderSessionGen !== sessionGenRef.current) return;
               clearSignedInState();
               setAuthBanner({
                 kind: "info",
@@ -699,23 +803,24 @@ export function App() {
             status={projectStatus}
             loading={workspaceLoading}
             error={statusError ?? workspaceError}
-            onRetry={() => refreshWorkspace(occasion)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
           />
         )}
 
         {activeTab === "admin" && isAdmin && (
-          <AdminView currentAdminId={user.id} categories={metadata.categories} />
+          <AdminView key={user.id} currentAdminId={user.id} categories={metadata.categories} />
         )}
       </main>
 
       <UploadGarmentModal
+        key={user.id}
         open={uploadOpen}
         ownerName={user.name}
         categories={metadata.categories}
         styleTags={metadata.style_tags}
         suggestedHintCategory={uploadHintCategory}
         onClose={() => setUploadOpen(false)}
-        onSaved={handleItemSaved}
+        onSaved={(saved) => handleItemSaved(saved, renderSessionGen)}
       />
 
       <ResetDemoModal
