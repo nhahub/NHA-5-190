@@ -112,7 +112,7 @@ jobs:
     timeout-minutes: 25
     env:
       PYTHONPATH: ${{ github.workspace }}/src
-      WARDIQ_CLIP_MODEL_PATH: ${{ runner.temp }}/wardiq-clip
+      WARDIQ_CLIP_MODEL_PATH: /tmp/wardiq-clip-ci
       WARDIQ_CLIP_ALLOW_DOWNLOAD: "false"
     steps:
       - uses: actions/checkout@v4
@@ -129,7 +129,7 @@ jobs:
           python -m pip install -e ".[data,color,ml]" -r studio/backend/requirements.txt
       - uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/wardiq-clip
+          path: /tmp/wardiq-clip-ci
           key: studio-clip-3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268
       - name: Provision exact public CLIP revision
         run: |
