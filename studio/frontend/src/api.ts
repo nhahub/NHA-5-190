@@ -221,9 +221,39 @@ export const api = {
   },
 
   async fetchSampleImageFile(sample: SampleGarmentOption): Promise<File> {
-    const resp = await fetch(sample.image_url, { credentials: "include" });
+    const reqSessionGeneration = activeSessionGeneration;
+    let resp: Response;
+    try {
+      resp = await fetch(sample.image_url, { credentials: "include" });
+    } catch {
+      throw new ApiError(
+        "Unable to reach the WARDIQ Studio server while loading the sample garment image.",
+        0,
+        "network_error"
+      );
+    }
     if (!resp.ok) {
-      throw new ApiError("Could not load the selected sample garment image.", resp.status);
+      const authCode = resp.headers.get("X-Auth-Code");
+      let detail = "Could not load the selected sample garment image.";
+      const contentType = resp.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        try {
+          const payload = (await resp.json()) as { detail?: unknown };
+          if (typeof payload?.detail === "string") {
+            detail = payload.detail;
+          }
+        } catch {
+          // Keep default detail message
+        }
+      }
+      if (
+        authInvalidHandler &&
+        reqSessionGeneration === activeSessionGeneration &&
+        (resp.status === 401 || (resp.status === 403 && authCode === "account_disabled"))
+      ) {
+        authInvalidHandler(detail, authCode);
+      }
+      throw new ApiError(detail, resp.status, authCode);
     }
     const blob = await resp.blob();
     return new File([blob], sample.filename, { type: blob.type || "image/jpeg" });

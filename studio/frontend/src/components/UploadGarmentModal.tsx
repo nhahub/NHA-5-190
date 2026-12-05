@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
 import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption } from "../types";
@@ -53,17 +53,32 @@ export function UploadGarmentModal({
   const [samplesLoading, setSamplesLoading] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
 
-  const inspectSeqRef = useRef(0);
+  // Unified operation token covering sample download, preview URL lifecycle, inspection, errors, and modal close.
+  const operationSeqRef = useRef(0);
+  const previewUrlRef = useRef<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const replacePreviewUrl = useCallback((nextUrl: string | null) => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+    }
+    previewUrlRef.current = nextUrl;
+    setPreviewUrl(nextUrl);
+  }, []);
 
   useEffect(() => {
     if (!open) {
-      inspectSeqRef.current += 1;
+      operationSeqRef.current += 1;
       submittingRef.current = false;
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      replacePreviewUrl(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       setFile(null);
-      setPreviewUrl(null);
       setInspection(null);
       setInspecting(false);
       setSaving(false);
@@ -93,84 +108,114 @@ export function UploadGarmentModal({
     closeBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !submittingRef.current) {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       cancelled = true;
+      operationSeqRef.current += 1;
       window.removeEventListener("keydown", onKeyDown);
       prevActive?.focus();
     };
-  }, [open, onClose]);
+  }, [open, replacePreviewUrl]);
 
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      operationSeqRef.current += 1;
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
     };
-  }, [previewUrl]);
+  }, []);
 
   if (!open) return null;
 
-  const inspectPickedFile = async (picked: File | null, presetName?: string, sampleId?: string | null) => {
-    const seq = ++inspectSeqRef.current;
+  const runInspection = async (
+    opSeq: number,
+    picked: File | null,
+    presetName?: string,
+    sampleId?: string | null
+  ) => {
+    if (opSeq !== operationSeqRef.current) return;
     setError(null);
     setInspection(null);
     setCategory("");
     setCategoryConfirmed(false);
     setActiveSampleId(sampleId ?? null);
-
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-    }
     setFile(picked);
+
     if (!picked) {
+      replacePreviewUrl(null);
       setInspecting(false);
       return;
     }
 
     const nextPreview = URL.createObjectURL(picked);
-    setPreviewUrl(nextPreview);
+    if (opSeq !== operationSeqRef.current) {
+      URL.revokeObjectURL(nextPreview);
+      return;
+    }
+    replacePreviewUrl(nextPreview);
     setItemName(presetName || stemName(picked.name));
-
     setInspecting(true);
+
     try {
       const result = await api.inspectPhoto(picked);
-      if (seq !== inspectSeqRef.current) return;
+      if (opSeq !== operationSeqRef.current) return;
       setInspection(result);
       if (result.suggested_category) {
         setCategory(result.suggested_category);
         setCategoryConfirmed(false);
       }
     } catch (err) {
-      if (seq !== inspectSeqRef.current) return;
+      if (opSeq !== operationSeqRef.current) return;
       setInspection(null);
       setError(err instanceof Error ? err.message : "Could not process the selected photo.");
     } finally {
-      if (seq === inspectSeqRef.current) {
+      if (opSeq === operationSeqRef.current) {
         setInspecting(false);
       }
     }
   };
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (saving || submittingRef.current) return;
     const picked = event.target.files?.[0] || null;
-    await inspectPickedFile(picked, undefined, null);
+    const opSeq = ++operationSeqRef.current;
+    await runInspection(opSeq, picked, undefined, null);
   };
 
   const handleSelectSample = async (sample: SampleGarmentOption) => {
     if (saving || submittingRef.current) return;
+    const opSeq = ++operationSeqRef.current;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     setError(null);
+    setInspection(null);
+    setFile(null);
+    setCategory("");
+    setCategoryConfirmed(false);
+    setItemName(sample.name);
     setActiveSampleId(sample.id);
+    replacePreviewUrl(null);
     setInspecting(true);
     try {
       const sampleFile = await api.fetchSampleImageFile(sample);
-      await inspectPickedFile(sampleFile, sample.name, sample.id);
+      if (opSeq !== operationSeqRef.current) return;
+      await runInspection(opSeq, sampleFile, sample.name, sample.id);
     } catch (err) {
-      setInspecting(false);
+      if (opSeq !== operationSeqRef.current) return;
+      setInspection(null);
+      setFile(null);
       setActiveSampleId(null);
       setError(err instanceof Error ? err.message : "Could not load sample garment image.");
+    } finally {
+      if (opSeq === operationSeqRef.current) {
+        setInspecting(false);
+      }
     }
   };
 
@@ -293,7 +338,7 @@ export function UploadGarmentModal({
                         className={`sample-card-btn ${isSelected ? "selected" : ""} ${
                           matchesHint ? "recommended-gap" : ""
                         }`}
-                        disabled={saving || inspecting}
+                        disabled={saving}
                         aria-pressed={isSelected}
                         onClick={() => handleSelectSample(sample)}
                         title={sample.source_note}
@@ -331,6 +376,7 @@ export function UploadGarmentModal({
                 {file ? file.name : "Select one garment photo (JPEG, PNG, or WebP · max 8 MB)"}
               </div>
               <input
+                ref={fileInputRef}
                 id="garment-photo-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"

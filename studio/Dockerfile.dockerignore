@@ -20,6 +20,10 @@ studio/frontend/node_modules/
 studio/frontend/dist/
 studio/frontend/.vite/
 studio/frontend/tsconfig.tsbuildinfo
+studio/frontend/test-results/
+studio/frontend/test-results-*/
+studio/frontend/playwright-report/
+studio/frontend/e2e-screenshots/
 *.db
 *.db-wal
 *.db-shm

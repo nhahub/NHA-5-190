@@ -29,6 +29,8 @@ export interface RankMovementSummary {
   action: "like" | "dislike" | "clear";
   previousRanks: Record<string, number>;
   headline: string;
+  occasion?: string;
+  viewMode?: RecommendationViewMode;
 }
 
 interface RecommendationsViewProps {
@@ -105,8 +107,15 @@ export function RecommendationsView({
     .map((id) => data?.outfits.find((o) => o.outfit_id === id) ?? null)
     .filter((o): o is RankedOutfitResponse => o !== null);
 
+  const activeMovement =
+    movement &&
+    (!movement.occasion || movement.occasion === occasion) &&
+    (!movement.viewMode || movement.viewMode === viewMode)
+      ? movement
+      : null;
+
   return (
-    <section aria-label="Outfit recommendations and wardrobe gap">
+    <section aria-label="Outfit recommendations and wardrobe gap" aria-busy={loading}>
       <div className="section-header">
         <div>
           <h1 className="editorial-title">Ranked Outfits for {ownerName}</h1>
@@ -166,6 +175,7 @@ export function RecommendationsView({
             {data.pipeline_summary.pairwise_scoring || data.scoring_label}
           </span>
           <span style={{ fontSize: 12, color: "var(--ink-muted)", marginLeft: "auto" }} className="tabular">
+            {loading ? "Refreshing recommendations… · " : ""}
             Showing {data.returned_count} of {data.total_valid_candidates} valid candidate combinations
             {data.variety_metrics
               ? ` · ${data.variety_metrics.unique_garments_shown}/${data.variety_metrics.total_wardrobe_items} garments shown`
@@ -209,9 +219,9 @@ export function RecommendationsView({
         </div>
       )}
 
-      {movement && (
+      {activeMovement && (
         <div className="movement-banner" role="status" aria-live="polite">
-          <span>{movement.headline}</span>
+          <span>{activeMovement.headline}</span>
           <span className="badge badge-wardiq">Saved to your profile</span>
         </div>
       )}
@@ -269,9 +279,9 @@ export function RecommendationsView({
             ) : (
               <div className="outfit-stack">
                 {data.outfits.map((outfit) => {
-                  const prevRank = movement?.previousRanks[outfit.outfit_id];
+                  const prevRank = activeMovement?.previousRanks[outfit.outfit_id];
                   const delta = prevRank !== undefined ? prevRank - outfit.rank : null;
-                  const isTriggered = movement?.triggeredOutfitId === outfit.outfit_id;
+                  const isTriggered = activeMovement?.triggeredOutfitId === outfit.outfit_id;
                   const isBusy = submittingOutfitId === outfit.outfit_id;
                   const isSaving = savingOutfitId === outfit.outfit_id;
                   const pairsOpen = Boolean(expandedPairs[outfit.outfit_id]);

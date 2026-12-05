@@ -1,6 +1,11 @@
 # WARDIQ Studio — Image Asset Sources & Licence Manifest
 
-All garment images bundled under `studio/backend/seed_assets/` and `studio/demo_upload_samples/` are stored locally (zero expiring hotlinks, zero private user photos, and zero bulk research dataset commits). Every image below has been verified against WARDIQ Studio's real zero-shot CLIP garment presence detector (`openai/clip-vit-base-patch32@3d74acf9a28c`, threshold `>= 0.72`).
+All garment images bundled under `studio/backend/seed_assets/` and `studio/demo_upload_samples/` are local **demonstration fixtures** (zero expiring hotlinks, zero private user photos, and zero bulk research dataset commits). Every image below has been verified against WARDIQ Studio's real zero-shot CLIP garment presence detector (`openai/clip-vit-base-patch32@3d74acf9a28c`, threshold `>= 0.72`).
+
+> **Scope distinction — Demonstration images vs. photographed real user products:**
+> - **Section 1 (17 files)** consists of **AI-generated single-garment demonstration images** created specifically for Studio demos and sample-gallery testing. They are **not** photographs of real retail inventory or real user wardrobes.
+> - **Section 2 (22 files)** consists of pre-existing team academic demonstration fixtures inherited from `main` @ `edf7261`.
+> - Real user accounts upload their own photographed garments at runtime into private storage (`WARDIQ_STUDIO_STORAGE_DIR`, outside Git and outside the Docker image).
 
 ---
 

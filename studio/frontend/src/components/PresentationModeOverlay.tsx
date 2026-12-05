@@ -78,16 +78,18 @@ export function PresentationModeOverlay({
   const [compareLeftIdx, setCompareLeftIdx] = useState(0);
   const [compareRightIdx, setCompareRightIdx] = useState(1);
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     exitBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -235,7 +237,9 @@ export function PresentationModeOverlay({
               </div>
             </div>
 
-            {movement && (
+            {movement &&
+              (!movement.occasion || movement.occasion === occasion) &&
+              (!movement.viewMode || movement.viewMode === viewMode) && (
               <div className="movement-banner" role="status" style={{ marginBottom: 16 }}>
                 <span>{movement.headline}</span>
                 <span className="badge badge-wardiq">Live rerank</span>
