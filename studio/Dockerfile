@@ -28,27 +28,23 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     WARDIQ_STUDIO_FRONTEND_DIST=/app/frontend_dist \
     HF_HOME=/data/hf_cache
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 
 # Install CPU-only PyTorch and Transformers for CLIP garment screening & embeddings,
 # plus WARDIQ core dependencies and pinned Studio backend requirements.
 COPY studio/backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    torch torchvision \
-    transformers safetensors threadpoolctl pyyaml pandas joblib \
+    --index-url https://download.pytorch.org/whl/cpu torch torchvision \
+    && pip install --no-cache-dir \
+       transformers safetensors threadpoolctl pyyaml pandas joblib \
     && pip install --no-cache-dir -r /app/backend/requirements.txt
 
 # Install the local WARDIQ package directly from the repository build context
 # (only pyproject.toml, src/, and configs/ — never datasets, artifacts, or secrets).
-COPY pyproject.toml /opt/wardiq/pyproject.toml
+COPY pyproject.toml README.md /opt/wardiq/
 COPY src /opt/wardiq/src
 COPY configs /opt/wardiq/configs
-RUN pip install --no-cache-dir --no-build-isolation --no-deps -e /opt/wardiq
+RUN pip install --no-cache-dir --no-deps -e /opt/wardiq
 
 # Copy WARDIQ Studio backend code and immutable curated demo seed assets
 COPY studio/backend/app /app/backend/app
