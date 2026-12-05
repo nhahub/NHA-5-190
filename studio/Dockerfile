@@ -44,7 +44,7 @@ RUN pip install --no-cache-dir \
 COPY pyproject.toml README.md /opt/wardiq/
 COPY src /opt/wardiq/src
 COPY configs /opt/wardiq/configs
-RUN pip install --no-cache-dir --no-deps -e /opt/wardiq
+RUN pip install --no-cache-dir -e "/opt/wardiq[data,color,ml]" -r /app/backend/requirements.txt
 
 # Copy WARDIQ Studio backend code, immutable curated demo seed assets, and sample-gallery fixtures
 COPY studio/backend/app /app/backend/app
