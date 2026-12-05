@@ -740,6 +740,13 @@ def test_prepared_wardrobe_fixture_replay() -> None:
     assert report["rank_movements"]["disliked_outfit"]["rank_after"] > 1
     assert report["rank_movements"]["liked_outfit"]["delta"] > 0
     assert report["wardrobe_gap_with_wus"]["has_gap"] is True
+    gap = report["wardrobe_gap_with_wus"]
+    assert gap["recommended_category"] == "outerwear"
+    assert gap["baseline_combinations"] == 16
+    assert gap["unlocked_combinations"] == 8
+    assert gap["projected_combinations"] == 24
+    records = gap["product_matching_records"]
+    assert records and all(r["is_synthetic_candidate"] is True for r in records)
     assert report["wardrobe_gap_with_wus"]["wus_score"] is not None
     assert report["wardrobe_gap_with_wus"]["wus_config_ref"].startswith("configs/m4/wus.json@")
 

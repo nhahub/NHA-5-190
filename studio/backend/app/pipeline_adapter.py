@@ -1060,21 +1060,6 @@ class WardiqPipelineAdapter:
             for item in items
         ]
 
-        template_active = list(self.gap_config.get("template_active_categories", []))
-        synthetic_pool = [
-            CandidateItem(
-                item_id=f"gap_candidate_{cat}",
-                common_category=cat,
-                mapping_status="direct",
-                source_category_id=f"synthetic_{cat}",
-                source_label=cat,
-                target_split="inference",
-                source_dataset="wardiq_gap_synthesis",
-                image_sha256=None,
-            )
-            for cat in template_active
-        ]
-
         wardrobe_embeddings = {
             item["id"]: item["clip_embedding"]
             for item in items
@@ -1083,7 +1068,7 @@ class WardiqPipelineAdapter:
 
         gap_result = analyze_wardrobe_gaps(
             wardrobe_items,
-            candidate_pool=synthetic_pool,
+            candidate_pool=None,  # Core creates and marks synthetic missing-category candidates.
             item_embeddings=wardrobe_embeddings or None,
             item_attributes=None,
             wardrobe_ref=f"user:{user_id}",

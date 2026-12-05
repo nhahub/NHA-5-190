@@ -77,3 +77,75 @@ jobs:
         run: python scripts/tasks.py colors
       - name: Build and validate the provisional M2 attribute handoff
         run: python scripts/tasks.py attributes
+
+  studio-frontend:
+    name: Studio frontend and mocked browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: studio/frontend
+    env:
+      PLAYWRIGHT_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e:mocked
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: studio-browser-failure
+          path: |
+            studio/frontend/playwright-report/
+            studio/frontend/test-results/
+
+  studio-backend:
+    name: Studio backend with pinned CLIP
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
+      WARDIQ_CLIP_MODEL_PATH: ${{ runner.temp }}/wardiq-clip
+      WARDIQ_CLIP_ALLOW_DOWNLOAD: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            studio/backend/requirements.txt
+      - name: Install CPU runtime and Studio dependencies
+        run: |
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e ".[data,color,ml]" -r studio/backend/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wardiq-clip
+          key: studio-clip-3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268
+      - name: Provision exact public CLIP revision
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              repo_id="openai/clip-vit-base-patch32",
+              revision="3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268",
+              local_dir=os.environ["WARDIQ_CLIP_MODEL_PATH"],
+              allow_patterns=["*.json", "*.txt", "pytorch_model.bin"],
+          )
+          PY
+      - name: Test real Studio backend offline
+        working-directory: studio/backend
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: python -m pytest -v tests/test_api.py

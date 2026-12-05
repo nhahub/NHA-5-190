@@ -3,8 +3,8 @@
 Owner: Asmaa. Taxonomy `1.0.0`, manifest `clean_manifest.csv` (85,815 rows). Results: `docs/m2/evaluation_results.json`.
 
 ```bash
-python scripts/evaluate_m2.py            # real-data part (below)
-pytest tests/test_m2_metrics.py          # 6 passed
+python WARDIQ_M2_Evaluation/scripts/evaluate_m2.py            # real-data part (below)
+python -m pytest WARDIQ_M2_Evaluation/tests/test_m2_metrics.py          # 6 passed
 ```
 
 ## 1. Status: measured vs not measured
