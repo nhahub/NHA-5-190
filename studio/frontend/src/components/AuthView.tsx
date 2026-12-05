@@ -172,6 +172,7 @@ export function AuthView({ metadata, bannerNotice, onAuthenticated }: AuthViewPr
             <button
               type="button"
               className={`btn ${mode === "login" ? "btn-primary" : ""}`}
+              aria-pressed={mode === "login"}
               style={{ flex: 1 }}
               onClick={() => {
                 setMode("login");
@@ -184,6 +185,7 @@ export function AuthView({ metadata, bannerNotice, onAuthenticated }: AuthViewPr
             <button
               type="button"
               className={`btn ${mode === "register" ? "btn-primary" : ""}`}
+              aria-pressed={mode === "register"}
               style={{ flex: 1 }}
               onClick={() => {
                 setMode("register");

@@ -124,6 +124,18 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
     else if (subTab === "status") loadStatus();
   }, [subTab, loadUsers, loadAudit, loadStatus]);
 
+  useEffect(() => {
+    if (!disableModalUser && !reactivateModalUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !actionBusy) {
+        setDisableModalUser(null);
+        setReactivateModalUser(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [disableModalUser, reactivateModalUser, actionBusy]);
+
   const handleConfirmDisable = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!disableModalUser) return;
@@ -186,6 +198,8 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
         <div className="nav-tabs" role="tablist" aria-label="Admin sections">
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === "users"}
             className={`nav-tab ${subTab === "users" ? "active" : ""}`}
             onClick={() => {
               setSubTab("users");
@@ -198,6 +212,8 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === "audit"}
             className={`nav-tab ${subTab === "audit" ? "active" : ""}`}
             onClick={() => setSubTab("audit")}
           >
@@ -206,6 +222,8 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={subTab === "status"}
             className={`nav-tab ${subTab === "status" ? "active" : ""}`}
             onClick={() => setSubTab("status")}
           >
@@ -447,7 +465,7 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
         </div>
       ) : subTab === "users" ? (
         <div>
-          <div className="wardrobe-toolbar" style={{ gridTemplateColumns: "minmax(220px, 1.5fr) 1fr 1fr auto" }}>
+          <div className="wardrobe-toolbar admin-toolbar">
             <div style={{ position: "relative" }}>
               <Search
                 size={15}
@@ -635,7 +653,7 @@ export function AdminView({ currentAdminId, categories }: AdminViewProps) {
 
       {/* PROJECT STATUS TAB */}
       {subTab === "status" && (
-        <ProjectStatusView status={projectStatus} loading={loading} error={error} />
+        <ProjectStatusView status={projectStatus} loading={loading} error={error} onRetry={loadStatus} />
       )}
 
       {/* Disable Account Confirmation Modal */}

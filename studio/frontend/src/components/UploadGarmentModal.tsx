@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
 import type { CategoryMeta, GarmentItem, PhotoInspectionResponse } from "../types";
@@ -50,8 +50,14 @@ export function UploadGarmentModal({
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>(["smart_casual"]);
 
+  const inspectSeqRef = useRef(0);
+  const submittingRef = useRef(false);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
   useEffect(() => {
     if (!open) {
+      inspectSeqRef.current += 1;
+      submittingRef.current = false;
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setFile(null);
       setPreviewUrl(null);
@@ -63,8 +69,21 @@ export function UploadGarmentModal({
       setCategory("");
       setCategoryConfirmed(false);
       setSelectedTags(["smart_casual"]);
+      return;
     }
-  }, [open]);
+    const prevActive = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingRef.current) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      prevActive?.focus();
+    };
+  }, [open, onClose]);
 
   useEffect(() => {
     return () => {
@@ -76,6 +95,7 @@ export function UploadGarmentModal({
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] || null;
+    const seq = ++inspectSeqRef.current;
     setError(null);
     setInspection(null);
     setCategory("");
@@ -86,27 +106,32 @@ export function UploadGarmentModal({
       setPreviewUrl(null);
     }
     setFile(picked);
-    if (!picked) return;
+    if (!picked) {
+      setInspecting(false);
+      return;
+    }
 
     const nextPreview = URL.createObjectURL(picked);
     setPreviewUrl(nextPreview);
-    if (!itemName.trim()) {
-      setItemName(stemName(picked.name));
-    }
+    setItemName(stemName(picked.name));
 
     setInspecting(true);
     try {
       const result = await api.inspectPhoto(picked);
+      if (seq !== inspectSeqRef.current) return;
       setInspection(result);
       if (result.suggested_category) {
         setCategory(result.suggested_category);
         setCategoryConfirmed(false);
       }
     } catch (err) {
+      if (seq !== inspectSeqRef.current) return;
       setInspection(null);
       setError(err instanceof Error ? err.message : "Could not process the selected photo.");
     } finally {
-      setInspecting(false);
+      if (seq === inspectSeqRef.current) {
+        setInspecting(false);
+      }
     }
   };
 
@@ -118,6 +143,7 @@ export function UploadGarmentModal({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submittingRef.current || saving) return;
     if (!file || !inspection) {
       setError("Please choose a valid JPEG, PNG, or WebP clothing photo first.");
       return;
@@ -131,6 +157,7 @@ export function UploadGarmentModal({
       return;
     }
 
+    submittingRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -145,6 +172,7 @@ export function UploadGarmentModal({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save garment.");
     } finally {
+      submittingRef.current = false;
       setSaving(false);
     }
   };
@@ -152,6 +180,9 @@ export function UploadGarmentModal({
   const canSave = Boolean(
     file && inspection && itemName.trim() && category && categoryConfirmed && !saving && !inspecting
   );
+
+  const step1Done = Boolean(inspection);
+  const step2Done = Boolean(inspection && category && categoryConfirmed);
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
@@ -162,12 +193,31 @@ export function UploadGarmentModal({
               Add Garment for {ownerName}
             </h2>
             <p className="section-subtitle" style={{ marginTop: 4 }}>
-              Upload one clothing photo (JPEG, PNG, or WebP). Stored privately with real WARDIQ CIE LAB extraction.
+              Upload one clothing photo (JPEG, PNG, or WebP). Stored privately with WARDIQ CIE LAB color extraction and CLIP garment screening.
             </p>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close"
+          >
             <X size={18} />
           </button>
+        </div>
+
+        <div className="upload-steps" aria-label="Upload progress">
+          <span className={`upload-step-pill ${step1Done ? "done" : "active"}`}>
+            1. {inspecting ? "Checking photo…" : step1Done ? "Photo verified" : "Select & check photo"}
+          </span>
+          <span className={`upload-step-pill ${step2Done ? "done" : step1Done ? "active" : ""}`}>
+            2. {step2Done ? "Category confirmed" : "Confirm category"}
+          </span>
+          <span className={`upload-step-pill ${saving ? "active" : ""}`}>
+            3. {saving ? "Saving garment…" : "Save to wardrobe"}
+          </span>
         </div>
 
         {suggestedHintCategory && (
@@ -199,6 +249,7 @@ export function UploadGarmentModal({
                 type="file"
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 onChange={handleFileChange}
+                disabled={saving}
               />
             </div>
           </div>
@@ -337,7 +388,9 @@ export function UploadGarmentModal({
           </div>
 
           <div className="field-group">
-            <span className="field-label">Style tags (used by Demo occasion scoring)</span>
+            <span className="field-label">
+              Optional context tags (used by WARDIQ M4 ContextScorer; leave unselected for null / no evidence)
+            </span>
             <div className="tag-toggle-grid">
               {styleTags.map((tag) => {
                 const selected = selectedTags.includes(tag);
@@ -346,6 +399,7 @@ export function UploadGarmentModal({
                     key={tag}
                     type="button"
                     className={`tag-toggle ${selected ? "selected" : ""}`}
+                    aria-pressed={selected}
                     onClick={() => toggleTag(tag)}
                   >
                     {tag.replace("_", " ")}

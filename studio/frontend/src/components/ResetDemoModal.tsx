@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { RotateCcw, X } from "lucide-react";
 
 interface ResetDemoModalProps {
@@ -15,6 +16,22 @@ export function ResetDemoModal({
   onCancel,
   onConfirm,
 }: ResetDemoModalProps) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      prev?.focus();
+    };
+  }, [open, busy, onCancel]);
+
   if (!open) return null;
 
   return (
@@ -26,7 +43,14 @@ export function ResetDemoModal({
               Reset this demo session?
             </h2>
           </div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} aria-label="Close">
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onCancel}
+            disabled={busy}
+            aria-label="Close"
+          >
             <X size={18} />
           </button>
         </div>

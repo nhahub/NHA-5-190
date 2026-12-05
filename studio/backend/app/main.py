@@ -599,6 +599,11 @@ def create_app(
     def update_account(
         payload: AccountUpdateRequest, auth: AuthContext = Depends(require_auth)
     ) -> UserPublic:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Display name cannot be blank.")
         if payload.default_occasion is not None and payload.default_occasion not in VALID_OCCASION_IDS:
             raise HTTPException(status_code=400, detail="Unsupported default occasion.")
         if payload.preferred_occasions is not None:
@@ -612,7 +617,7 @@ def create_app(
 
         updated = db.update_user_profile(
             auth.user["id"],
-            name=payload.name,
+            name=clean_name,
             default_occasion=payload.default_occasion,
             preferred_occasions=payload.preferred_occasions,
             style_preferences=payload.style_preferences,
@@ -676,7 +681,16 @@ def create_app(
                 detail="Cannot delete the last active administrator account.",
             )
 
-        keys = db.delete_user_and_collect_storage_keys(auth.user["id"])
+        try:
+            keys = db.delete_user_and_collect_storage_keys(auth.user["id"])
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "This administrator account is referenced by admin audit log entries and cannot be "
+                    "deleted. Disable the account from another administrator account instead."
+                ),
+            ) from exc
         removed_files = sum(1 for k in keys if storage.delete(k))
         _clear_session_cookie(response)
         return {"deleted": True, "removed_photos": removed_files}
@@ -746,7 +760,7 @@ def create_app(
         file: UploadFile = File(...),
         _auth: AuthContext = Depends(require_auth),
     ) -> PhotoInspectionResponse:
-        raw_bytes = await file.read()
+        raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
         try:
             validated = validate_and_decode_photo(raw_bytes)
         except PhotoValidationError as exc:
@@ -828,7 +842,7 @@ def create_app(
                 detail=f"Wardrobe limit of {MAX_WARDROBE_ITEMS_PER_USER} items reached.",
             )
 
-        raw_bytes = await file.read()
+        raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
         try:
             validated = validate_and_decode_photo(raw_bytes)
         except PhotoValidationError as exc:
@@ -899,6 +913,11 @@ def create_app(
         payload: GarmentUpdateRequest,
         auth: AuthContext = Depends(require_auth),
     ) -> GarmentItem:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Item name cannot be blank.")
         if payload.category is not None and payload.category not in VALID_CATEGORY_IDS:
             raise HTTPException(status_code=400, detail=f"Unsupported category '{payload.category}'.")
         if payload.style_tags is not None:
@@ -909,7 +928,7 @@ def create_app(
         updated = db.update_item(
             auth.user["id"],
             item_id,
-            name=payload.name,
+            name=clean_name,
             category=payload.category,
             style_tags=payload.style_tags,
         )
@@ -966,13 +985,16 @@ def create_app(
     def submit_my_feedback(
         payload: FeedbackRequest, auth: AuthContext = Depends(require_auth)
     ) -> FeedbackResponse:
+        clean_outfit_id = payload.outfit_id.strip()
+        if not clean_outfit_id:
+            raise HTTPException(status_code=400, detail="Outfit ID cannot be blank.")
         event_id = f"fb_{uuid4().hex[:14]}"
         now = utc_now_iso()
         saved = db.record_feedback(
             event_id=event_id,
             user_id=auth.user["id"],
             target_type="outfit",
-            target_id=payload.outfit_id,
+            target_id=clean_outfit_id,
             action=payload.action,
             occurred_at=now,
             source="explicit_user",
@@ -1031,10 +1053,15 @@ def create_app(
         payload: SavedOutfitUpdateRequest,
         auth: AuthContext = Depends(require_auth),
     ) -> SavedOutfitRecord:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Saved outfit title cannot be blank.")
         updated = db.update_saved_outfit(
             auth.user["id"],
             saved_id,
-            name=payload.name,
+            name=clean_name,
             notes=payload.notes,
         )
         if updated is None:

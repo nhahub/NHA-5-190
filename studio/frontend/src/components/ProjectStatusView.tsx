@@ -5,6 +5,7 @@ interface ProjectStatusViewProps {
   status: ProjectStatusResponse | null;
   loading: boolean;
   error: string | null;
+  onRetry?: () => void;
 }
 
 function StatusBadge({ status, label }: { status: CapabilityStatusItem["status"]; label: string }) {
@@ -17,15 +18,24 @@ function StatusBadge({ status, label }: { status: CapabilityStatusItem["status"]
   return <span className="badge badge-waiting">{label}</span>;
 }
 
-export function ProjectStatusView({ status, loading, error }: ProjectStatusViewProps) {
+export function ProjectStatusView({ status, loading, error, onRetry }: ProjectStatusViewProps) {
   if (loading && !status) {
     return <div className="state-card">Loading backend pipeline status…</div>;
   }
 
   if (error) {
     return (
-      <div className="alert-error" role="alert">
-        {error}
+      <div
+        className="alert-error"
+        role="alert"
+        style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+      >
+        <span>{error}</span>
+        {onRetry && (
+          <button type="button" className="btn btn-sm" onClick={onRetry}>
+            Retry
+          </button>
+        )}
       </div>
     );
   }
@@ -42,12 +52,19 @@ export function ProjectStatusView({ status, loading, error }: ProjectStatusViewP
         <div>
           <h1 className="editorial-title">Pipeline &amp; Project Status</h1>
           <p className="section-subtitle">
-            Derived live from backend configuration (<code>GET /api/status</code>). Authentication and private storage run independently of pending ML artifacts.
+            Derived live from backend configuration (<code>GET /api/status</code>). Labels distinguish trained (provisional), rule-based, manual, demo-fallback, and unavailable outputs.
           </p>
         </div>
         <span className="badge badge-wardiq">
           Adapter: {status.adapter_provider} · Schema v{status.schema_version}
         </span>
+      </div>
+
+      <div className="alert-info" role="note">
+        <strong>Measurement transparency:</strong> Missing preference, context, and WUS signals remain{" "}
+        <code>null</code> rather than being imputed. Provisional M3 Logistic Regression probabilities are uncalibrated
+        co-occurrence estimates, WUS uses proposed starting weights (<code>configs/m4/wus.json</code>), and wardrobe
+        gaps simulate synthetic category additions rather than real retail products.
       </div>
 
       <div className="status-summary-grid tabular">

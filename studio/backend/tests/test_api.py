@@ -742,3 +742,180 @@ def test_prepared_wardrobe_fixture_replay() -> None:
     assert report["wardrobe_gap_with_wus"]["has_gap"] is True
     assert report["wardrobe_gap_with_wus"]["wus_score"] is not None
     assert report["wardrobe_gap_with_wus"]["wus_config_ref"].startswith("configs/m4/wus.json@")
+
+
+def test_upload_validation_rejects_oversized_unsupported_tiny_and_corrupt(app_factory) -> None:
+    """Regression: oversized (>8MB), unsupported formats (BMP/GIF), tiny dimensions, and corrupt bytes fail on preview and save."""
+    from app.config import MAX_UPLOAD_BYTES
+
+    build, _db_path, _storage_dir = app_factory
+    app = build()
+
+    with TestClient(app) as client:
+        reg = _register_user(client, "Validator", "validator@example.com", "upload validation passphrase")
+        csrf = reg["csrf_token"]
+
+        # 1. Oversized file (> 8 MB) rejected without full buffering
+        oversized = b"\xff\xd8\xff" + (b"\x00" * (MAX_UPLOAD_BYTES + 1024))
+        for endpoint, extra in [
+            ("/api/uploads/inspect", {}),
+            ("/api/wardrobe/items", {"name": "Too Big", "category": "top"}),
+        ]:
+            res = client.post(
+                endpoint,
+                files={"file": ("huge.jpg", oversized, "image/jpeg")},
+                data=extra,
+                headers=_csrf_headers(csrf),
+            )
+            assert res.status_code == 400
+            assert "too large" in res.json()["detail"].lower()
+
+        # 2. Unsupported format (BMP)
+        bmp_buf = io.BytesIO()
+        Image.new("RGB", (200, 200), (40, 80, 120)).save(bmp_buf, format="BMP")
+        bmp_bytes = bmp_buf.getvalue()
+        for endpoint, extra in [
+            ("/api/uploads/inspect", {}),
+            ("/api/wardrobe/items", {"name": "Bmp Item", "category": "top"}),
+        ]:
+            res = client.post(
+                endpoint,
+                files={"file": ("item.bmp", bmp_bytes, "image/bmp")},
+                data=extra,
+                headers=_csrf_headers(csrf),
+            )
+            assert res.status_code == 400
+            assert "unsupported image format" in res.json()["detail"].lower()
+
+        # 3. Tiny image (< 64x64)
+        tiny_buf = io.BytesIO()
+        Image.new("RGB", (32, 32), (100, 100, 100)).save(tiny_buf, format="PNG")
+        res_tiny = client.post(
+            "/api/uploads/inspect",
+            files={"file": ("tiny.png", tiny_buf.getvalue(), "image/png")},
+            headers=_csrf_headers(csrf),
+        )
+        assert res_tiny.status_code == 400
+        assert "too small" in res_tiny.json()["detail"].lower()
+
+        # 4. Corrupt bytes on direct save
+        res_corrupt = client.post(
+            "/api/wardrobe/items",
+            files={"file": ("corrupt.jpg", b"\xff\xd8\xff\xe0corruptpayload" * 30, "image/jpeg")},
+            data={"name": "Corrupt", "category": "top"},
+            headers=_csrf_headers(csrf),
+        )
+        assert res_corrupt.status_code == 400
+        assert "decode" in res_corrupt.json()["detail"].lower()
+
+
+def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
+    """Regression: reject whitespace-only names on PATCH/feedback and guard admin deletion when referenced in audit log."""
+    build, db_path, _storage_dir = app_factory
+    app = build()
+
+    db = StudioDatabase(db_path=db_path, auto_migrate=True)
+    db.create_user(
+        user_id="usr_adm_a",
+        name="Admin A",
+        email_normalized="admina@wardiq.local",
+        email_display="admina@wardiq.local",
+        password_hash=hash_password("admin a passphrase 123"),
+        role="admin",
+        account_kind="registered",
+    )
+    db.create_user(
+        user_id="usr_adm_b",
+        name="Admin B",
+        email_normalized="adminb@wardiq.local",
+        email_display="adminb@wardiq.local",
+        password_hash=hash_password("admin b passphrase 456"),
+        role="admin",
+        account_kind="registered",
+    )
+
+    with TestClient(app) as user_client, TestClient(app) as admin_a:
+        reg = _register_user(user_client, "Member", "member-ws@example.com", "member whitespace passphrase")
+        csrf_u = reg["csrf_token"]
+
+        # Blank account display name rejected
+        assert (
+            user_client.patch("/api/account", json={"name": "   "}, headers=_csrf_headers(csrf_u)).status_code
+            == 400
+        )
+
+        # Blank outfit_id in feedback rejected
+        assert (
+            user_client.post(
+                "/api/feedback",
+                json={"outfit_id": "   ", "action": "like"},
+                headers=_csrf_headers(csrf_u),
+            ).status_code
+            == 400
+        )
+
+        # Upload 3 items so we can test item PATCH & saved outfit PATCH blank names
+        top = user_client.post(
+            "/api/wardrobe/items",
+            files={"file": ("t.jpg", _seed_photo_bytes("nadia_top_white_tee.jpg"), "image/jpeg")},
+            data={"name": "Clean Tee", "category": "top"},
+            headers=_csrf_headers(csrf_u),
+        ).json()
+        user_client.post(
+            "/api/wardrobe/items",
+            files={"file": ("b.jpg", _seed_photo_bytes("nadia_bottom_black_trousers.jpg"), "image/jpeg")},
+            data={"name": "Clean Trousers", "category": "bottom"},
+            headers=_csrf_headers(csrf_u),
+        )
+        user_client.post(
+            "/api/wardrobe/items",
+            files={"file": ("s.jpg", _seed_photo_bytes("nadia_shoe_white_sneakers.jpg"), "image/jpeg")},
+            data={"name": "Clean Sneakers", "category": "footwear"},
+            headers=_csrf_headers(csrf_u),
+        )
+
+        assert (
+            user_client.patch(
+                f"/api/wardrobe/items/{top['id']}",
+                json={"name": "   "},
+                headers=_csrf_headers(csrf_u),
+            ).status_code
+            == 400
+        )
+
+        recs = user_client.get("/api/recommendations?occasion=casual").json()
+        saved = user_client.post(
+            "/api/saved-outfits",
+            json={"outfit_id": recs["outfits"][0]["outfit_id"], "occasion": "casual", "name": "Look 1"},
+            headers=_csrf_headers(csrf_u),
+        ).json()
+        assert (
+            user_client.patch(
+                f"/api/saved-outfits/{saved['id']}",
+                json={"name": "   "},
+                headers=_csrf_headers(csrf_u),
+            ).status_code
+            == 400
+        )
+
+        # Admin A creates an audit log entry by disabling member, then tries deleting Admin A -> clean 400 (not 500)
+        login_a = admin_a.post(
+            "/api/auth/login",
+            json={"email": "admina@wardiq.local", "password": "admin a passphrase 123"},
+        ).json()
+        csrf_a = login_a["csrf_token"]
+        assert (
+            admin_a.post(
+                f"/api/admin/users/{reg['user']['id']}/disable",
+                json={"reason": "Audit foreign key regression test"},
+                headers=_csrf_headers(csrf_a),
+            ).status_code
+            == 200
+        )
+        del_a = admin_a.post(
+            "/api/account/delete",
+            json={"password": "admin a passphrase 123", "confirmation_text": "DELETE"},
+            headers=_csrf_headers(csrf_a),
+        )
+        assert del_a.status_code == 400
+        assert "audit log" in del_a.json()["detail"].lower()

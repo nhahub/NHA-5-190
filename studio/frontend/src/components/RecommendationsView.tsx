@@ -37,6 +37,7 @@ interface RecommendationsViewProps {
   onFeedback: (outfitId: string, action: "like" | "dislike" | "clear") => void;
   onToggleSaveOutfit: (outfit: RankedOutfitResponse) => void;
   onOpenUpload: (hintCategory?: string | null) => void;
+  onRetry?: () => void;
 }
 
 function pct(score: number): string {
@@ -58,6 +59,7 @@ export function RecommendationsView({
   onFeedback,
   onToggleSaveOutfit,
   onOpenUpload,
+  onRetry,
 }: RecommendationsViewProps) {
   const [expandedPairs, setExpandedPairs] = useState<Record<string, boolean>>({});
   const categoryLabels = Object.fromEntries(categories.map((c) => [c.id, c.label]));
@@ -82,6 +84,7 @@ export function RecommendationsView({
               key={occ.id}
               type="button"
               className={`occasion-pill ${occasion === occ.id ? "active" : ""}`}
+              aria-pressed={occasion === occ.id}
               onClick={() => onChangeOccasion(occ.id)}
               title={occ.description}
             >
@@ -111,11 +114,22 @@ export function RecommendationsView({
       )}
 
       {error && (
-        <div className="alert-error" role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-          <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
-          <div>
-            <strong>Recommendations currently unavailable:</strong> {error}
+        <div
+          className="alert-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+            <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>Recommendations currently unavailable:</strong> {error}
+            </div>
           </div>
+          {onRetry && (
+            <button type="button" className="btn btn-sm" onClick={onRetry} disabled={loading}>
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -226,12 +240,16 @@ export function RecommendationsView({
                             className={`badge ${
                               outfit.scores.compatibility_source.toLowerCase().includes("demo")
                                 ? "badge-demo"
+                                : outfit.scores.compatibility_source.toLowerCase().includes("provisional")
+                                ? "badge-demo"
                                 : "badge-wardiq"
                             }`}
                           >
                             {outfit.scores.compatibility_source.toLowerCase().includes("demo")
                               ? "Demo fallback"
-                              : "WARDIQ M4 Rerank"}
+                              : outfit.scores.compatibility_source.toLowerCase().includes("provisional")
+                              ? "Trained (provisional)"
+                              : "Rule-based M3/M4"}
                           </span>
                           <span className="final-score-value tabular">{pct(outfit.scores.final)}</span>
                           <span className="final-score-label">Final</span>
@@ -325,6 +343,23 @@ export function RecommendationsView({
                             WARDIQ M4 Preferences ({outfit.scores.preference_method})
                           </span>
                         </div>
+                      </div>
+
+                      <div
+                        style={{
+                          marginTop: 8,
+                          fontSize: 11.5,
+                          color: "var(--ink-muted)",
+                        }}
+                        className="tabular"
+                      >
+                        Effective rerank weights:{" "}
+                        {Object.entries(outfit.scores.weights_used)
+                          .map(([k, v]) => `${k} ${Math.round(v * 100)}%`)
+                          .join(" · ")}{" "}
+                        (missing signals stay null and are excluded rather than imputed).
+                        {outfit.scores.compatibility_source.toLowerCase().includes("provisional") &&
+                          " Provisional M3 LR scores are uncalibrated co-occurrence estimates."}
                       </div>
 
                       <div className="outfit-footer">
@@ -479,14 +514,19 @@ export function RecommendationsView({
                 className="tabular"
               >
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
-                  <span>WUS Utility Score</span>
+                  <span>Provisional WUS Score</span>
                   <span>
                     {data.gap.wus_score.toFixed(3)} ({data.gap.wus_status ?? "partial"})
                   </span>
                 </div>
-                {data.gap.wus_config_ref && (
-                  <div style={{ opacity: 0.82, fontSize: 11, marginTop: 2 }}>
-                    {data.gap.wus_config_ref}
+                <div style={{ opacity: 0.88, fontSize: 11, marginTop: 4 }}>
+                  Simulated synthetic category addition (not a real retail product). Uses provisional starting weights
+                  {data.gap.wus_config_ref ? ` (${data.gap.wus_config_ref})` : ""}.
+                </div>
+                {data.gap.wus_missing && data.gap.wus_missing.length > 0 && (
+                  <div style={{ opacity: 0.82, fontSize: 11, marginTop: 4 }}>
+                    Unavailable (null) WUS inputs:{" "}
+                    {data.gap.wus_missing.map((m) => m.component).join(", ")}
                   </div>
                 )}
               </div>

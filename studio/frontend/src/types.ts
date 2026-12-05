@@ -250,6 +250,7 @@ export interface CapabilityStatusItem {
   name: string;
   status: "connected_wardiq" | "demo_rules" | "waiting_artifact";
   status_label: string;
+  mode_tag?: "trained_provisional" | "rule_based" | "manual" | "demo_fallback" | "unavailable" | null;
   module_or_provider: string;
   detail: string;
 }

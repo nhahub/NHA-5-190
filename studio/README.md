@@ -137,6 +137,9 @@ All ML calls are centralized in `studio/backend/app/pipeline_adapter.py` (`Wardi
   - Enabled automatically for items satisfying the verified 1,214-feature contract when `artifacts/m3/development_experiments/hayat_logistic_regression_v1/logistic_regression.joblib` (or `WARDIQ_M3_LR_MODEL_PATH`) is present outside Git. Labeled explicitly as provisional pending calibration and team acceptance.
 - **Demo fallback:**
   - Deterministic LAB color harmony + WARDIQ category rules are used **only** for legacy/unembedded items lacking a verified 512-d CLIP embedding, and are clearly labeled in API responses and Project Status.
+- **Garment screening & uncertain classification limitations:**
+  - Upload preview (`/api/uploads/inspect`) and final save (`POST /api/wardrobe/items`) enforce the same zero-shot CLIP check (`openai/clip-vit-base-patch32@3d74acf9...`): `< 0.35` confidence is rejected (`"No garment detected. Upload a clear photo of one clothing item."`), `0.35–0.72` is marked **uncertain** (requesting a clearer photo rather than silently accepting), and `>= 0.72` is accepted with required manual category confirmation.
+  - Known limitations: cluttered backgrounds, tightly folded or cropped garments, dark/low-contrast lighting, or multiple garments in one frame can trigger uncertain classifications. Screening is intentionally not weakened to force borderline photos through.
 - **Waiting on team artifacts:**
   - Approved non-smoke M2 ResNet-50 category checkpoint (`WARDIQ_CATEGORY_CHECKPOINT`; manual category confirmation remains active).
   - Trained M2 Fashionpedia 35-attribute predictor (masked as unobserved in `pair_features_v1`).
@@ -146,7 +149,7 @@ All ML calls are centralized in `studio/backend/app/pipeline_adapter.py` (`Wardi
 ## 6. Verification Commands
 
 ```powershell
-# Focused Studio backend tests (auth, CSRF, ownership, admin, garment check, M3/M4/WUS integration)
+# Focused Studio backend tests (auth, CSRF, ownership, admin, upload validation, garment check, M3/M4/WUS)
 $env:PYTHONPATH = (Resolve-Path src).Path
 python -m pytest -v studio/backend/tests/test_api.py
 
@@ -157,4 +160,24 @@ python -m pytest -q tests/test_candidate_generator.py tests/test_ocs.py tests/te
 Set-Location studio/frontend
 npm.cmd ci
 npm.cmd run build
+
+# Playwright deterministic UI E2E tests (mocked APIs — no external model weights required)
+npm.cmd run test:e2e:mocked
+
+# Playwright real-ML full-stack E2E tests (requires pinned CLIP model cache/download; uses isolated temp DB/uploads)
+npm.cmd run test:e2e:real-ml
 ```
+
+> **Browser note:** On Windows hosts without a downloaded Playwright Chromium binary, `playwright.config.ts` automatically uses Microsoft Edge (`channel: "msedge"`) if installed. On Linux/CI or to use bundled Chromium, run `npx playwright install chromium` and optionally set `PLAYWRIGHT_CHANNEL=chromium`.
+
+---
+
+## 7. Short Live Demonstration Checklist
+
+1. Start Studio via `powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1` (or Docker Compose) and confirm `http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":3}`.
+2. Open the app and launch an isolated **Try demo** profile (e.g., Nadia) — point out the temporary demo ribbon and that edits stay isolated from other visitors and registered accounts.
+3. Show **Recommendations**: highlight explicit `— No evidence` for missing preference (or context when a garment has no style tags), click **Like** / **Dislike** to show live rank movement and weight renormalization, and inspect the **Wardrobe Gap** card (synthetic category simulation + provisional WUS score).
+4. Open **Upload photo**: demonstrate rejection of a non-clothing photo (sky/pet/screenshot), then upload a garment photo, confirm its editable **Category**, and show it in **Wardrobe** with extracted CIE LAB swatches and filters.
+5. Open **Pipeline** (`GET /api/status`) to show honest status labels separating trained (provisional), rule-based, manual confirmation, demo fallback, and awaiting-artifact items.
+6. Sign in with an admin account created via `python -m app.cli create-admin` to demonstrate read-only user inspection, account disable/reactivate, and the **Audit Log**.
+7. Before presenting again, click **Reset demo** inside a demo session to restore the clean seeded copy.

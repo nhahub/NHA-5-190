@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Bookmark, Pencil, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { CategoryMeta, OccasionMeta, SavedOutfitRecord } from "../types";
@@ -25,11 +25,22 @@ export function SavedOutfitsView({
   const [editNotes, setEditNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) setEditing(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editing, saving]);
 
   const catLabels = Object.fromEntries(categories.map((c) => [c.id, c.label]));
   const occLabels = Object.fromEntries(occasions.map((o) => [o.id, o.label]));
 
   const startEdit = (record: SavedOutfitRecord) => {
+    setActionError(null);
     setEditing(record);
     setEditName(record.name);
     setEditNotes(record.notes);
@@ -39,12 +50,13 @@ export function SavedOutfitsView({
     event.preventDefault();
     if (!editing || !editName.trim()) return;
     setSaving(true);
+    setActionError(null);
     try {
       await api.updateSavedOutfit(editing.id, { name: editName.trim(), notes: editNotes.trim() });
       setEditing(null);
       onChanged(`Updated saved outfit "${editName.trim()}"`);
     } catch (err) {
-      onChanged(err instanceof Error ? err.message : "Could not update saved outfit.");
+      setActionError(err instanceof Error ? err.message : "Could not update saved outfit.");
     } finally {
       setSaving(false);
     }
@@ -52,11 +64,12 @@ export function SavedOutfitsView({
 
   const handleDelete = async (record: SavedOutfitRecord) => {
     setDeletingId(record.id);
+    setActionError(null);
     try {
       await api.deleteSavedOutfit(record.id);
       onChanged(`Removed "${record.name}" from saved outfits`);
     } catch (err) {
-      onChanged(err instanceof Error ? err.message : "Could not remove saved outfit.");
+      setActionError(err instanceof Error ? err.message : "Could not remove saved outfit.");
     } finally {
       setDeletingId(null);
     }
@@ -75,6 +88,12 @@ export function SavedOutfitsView({
           Browse recommendations
         </button>
       </div>
+
+      {actionError && (
+        <div className="alert-error" role="alert">
+          {actionError}
+        </div>
+      )}
 
       {loading ? (
         <div className="state-card">Loading saved outfits…</div>

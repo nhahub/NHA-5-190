@@ -47,11 +47,20 @@ async function request<T>(
     headers.set("X-CSRF-Token", activeCsrfToken);
   }
 
-  const response = await fetch(url, {
-    ...init,
-    credentials: "include",
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      credentials: "include",
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to reach the WARDIQ Studio server. Check that the backend is running and try again.",
+      0,
+      "network_error"
+    );
+  }
 
   const authCode = response.headers.get("X-Auth-Code");
   let payload: unknown = null;

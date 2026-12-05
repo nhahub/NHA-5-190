@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type { CategoryMeta, GarmentItem } from "../types";
@@ -12,6 +12,7 @@ interface WardrobeViewProps {
   error: string | null;
   onOpenUpload: (hintCategory?: string) => void;
   onChanged: (toastMessage: string) => void;
+  onRetry?: () => void;
 }
 
 export function WardrobeView({
@@ -23,6 +24,7 @@ export function WardrobeView({
   error,
   onOpenUpload,
   onChanged,
+  onRetry,
 }: WardrobeViewProps) {
   // Active filters and sort state stay preserved across edits and wardrobe refreshes
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
@@ -40,6 +42,16 @@ export function WardrobeView({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingEdit) setEditingItem(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingItem, savingEdit]);
 
   const categoryLabels = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c.label])),
@@ -145,12 +157,13 @@ export function WardrobeView({
 
   const handleDelete = async (item: GarmentItem) => {
     setDeletingId(item.id);
+    setActionError(null);
     try {
       await api.deleteItem(item.id);
       setConfirmDeleteId(null);
       onChanged(`Removed "${item.name}" from your wardrobe`);
     } catch (err) {
-      onChanged(err instanceof Error ? err.message : "Could not delete item.");
+      setActionError(err instanceof Error ? err.message : "Could not delete item.");
     } finally {
       setDeletingId(null);
     }
@@ -171,9 +184,18 @@ export function WardrobeView({
         </button>
       </div>
 
-      {error && (
-        <div className="alert-error" role="alert">
-          {error}
+      {(error || actionError) && (
+        <div
+          className="alert-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+        >
+          <span>{actionError ?? error}</span>
+          {onRetry && error && (
+            <button type="button" className="btn btn-sm" onClick={onRetry} disabled={loading}>
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -464,6 +486,7 @@ export function WardrobeView({
                         key={tag}
                         type="button"
                         className={`tag-toggle ${selected ? "selected" : ""}`}
+                        aria-pressed={selected}
                         onClick={() =>
                           setEditTags((prev) =>
                             prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]

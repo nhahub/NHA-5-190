@@ -7,7 +7,7 @@
 
   --ink-primary: #17211b;
   --ink-secondary: #48564d;
-  --ink-muted: #6f7c73;
+  --ink-muted: #56635b;
 
   --green-900: #153125;
   --green-800: #1e4333;
@@ -74,9 +74,28 @@ button {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
   outline: 2px solid var(--green-700);
   outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--green-900);
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
 }
 
 .tabular {
@@ -747,8 +766,14 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.gap-eyebrow .badge {
+  white-space: normal;
+  max-width: 100%;
 }
 
 .gap-tag {
@@ -1366,6 +1391,12 @@ select:focus-visible {
   border-color: rgba(255, 255, 255, 0.36);
 }
 
+.demo-launch-card:focus-visible,
+.gap-cta:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 .auth-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -1446,11 +1477,48 @@ select:focus-visible {
 }
 
 /* Settings & Admin Tables */
+.admin-toolbar {
+  grid-template-columns: minmax(220px, 1.5fr) 1fr 1fr auto;
+}
+
 .settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 18px;
   align-items: start;
+}
+
+.upload-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  font-size: 12px;
+}
+
+.upload-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.upload-step-pill.active {
+  border-color: var(--green-700);
+  background: var(--bg-tint);
+  color: var(--green-900);
+}
+
+.upload-step-pill.done {
+  border-color: #a9dec0;
+  background: #dff3e7;
+  color: #165c39;
 }
 
 .data-table-wrap {
@@ -1516,7 +1584,51 @@ select:focus-visible {
   .auth-grid {
     grid-template-columns: 1fr;
   }
-  .wardrobe-toolbar {
+  .wardrobe-toolbar,
+  .admin-toolbar {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-inner {
+    padding: 10px 14px;
+  }
+  .nav-tabs {
+    width: 100%;
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .header-actions {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .studio-main {
+    padding: 18px 14px 40px;
+  }
+  .rec-layout > *,
+  .outfit-card,
+  .gap-card {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .badge {
+    white-space: normal;
+    max-width: 100%;
+  }
+  .wardrobe-toolbar,
+  .admin-toolbar,
+  .score-breakdown-grid {
+    grid-template-columns: 1fr;
+  }
+  .auth-hero,
+  .auth-card,
+  .modal-card {
+    padding: 18px;
+  }
+  .upload-preview-row {
+    grid-template-columns: 1fr;
   }
 }

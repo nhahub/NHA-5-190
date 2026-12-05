@@ -36,10 +36,29 @@ import type {
   UserPublic,
 } from "./types";
 
+const TAB_TO_PATH: Record<ActiveTab, string> = {
+  recommendations: "/",
+  wardrobe: "/wardrobe",
+  saved: "/saved",
+  settings: "/settings",
+  status: "/pipeline",
+  admin: "/admin",
+};
+
+function pathToTab(pathname: string): ActiveTab {
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/wardrobe") return "wardrobe";
+  if (clean === "/saved") return "saved";
+  if (clean === "/settings") return "settings";
+  if (clean === "/pipeline" || clean === "/status") return "status";
+  if (clean === "/admin") return "admin";
+  return "recommendations";
+}
+
 export function App() {
   const [metadata, setMetadata] = useState<MetadataResponse | null>(null);
   const [user, setUser] = useState<UserPublic | null>(null);
-  const [activeTab, setActiveTab] = useState<ActiveTab>("recommendations");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => pathToTab(window.location.pathname));
   const [occasion, setOccasion] = useState<string>("smart_casual");
 
   const [items, setItems] = useState<GarmentItem[]>([]);
@@ -52,9 +71,12 @@ export function App() {
   const [authBanner, setAuthBanner] = useState<{ kind: "warning" | "error" | "info"; text: string } | null>(
     null
   );
+  const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
 
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [submittingOutfitId, setSubmittingOutfitId] = useState<string | null>(null);
   const [savingOutfitId, setSavingOutfitId] = useState<string | null>(null);
   const [movement, setMovement] = useState<RankMovementSummary | null>(null);
@@ -67,6 +89,35 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const workspaceReqSeqRef = useRef(0);
+
+  const navigateTab = useCallback(
+    (nextTab: ActiveTab, currentUser: UserPublic | null, replace = false) => {
+      const userIsAdmin = currentUser?.role === "admin" && currentUser?.account_kind === "registered";
+      if (nextTab === "admin" && !userIsAdmin) {
+        setActiveTab("recommendations");
+        setPermissionNotice("Administrator privileges are required to access the Admin area.");
+        window.history.replaceState(null, "", "/");
+        return;
+      }
+      if (nextTab === "status" && userIsAdmin) {
+        setActiveTab("admin");
+        window.history.replaceState(null, "", "/admin");
+        return;
+      }
+      setPermissionNotice(null);
+      setActiveTab(nextTab);
+      const targetPath = TAB_TO_PATH[nextTab];
+      if (window.location.pathname !== targetPath) {
+        if (replace) {
+          window.history.replaceState(null, "", targetPath);
+        } else {
+          window.history.pushState(null, "", targetPath);
+        }
+      }
+    },
+    []
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -75,6 +126,7 @@ export function App() {
   }, []);
 
   const clearSignedInState = useCallback(() => {
+    workspaceReqSeqRef.current += 1;
     setCsrfToken(null);
     setUser(null);
     setItems([]);
@@ -82,6 +134,10 @@ export function App() {
     setSavedOutfits([]);
     setProjectStatus(null);
     setMovement(null);
+    setWorkspaceError(null);
+    setRecommendationsError(null);
+    setStatusError(null);
+    setPermissionNotice(null);
     setActiveTab("recommendations");
   }, []);
 
@@ -96,31 +152,90 @@ export function App() {
     return () => setAuthInvalidHandler(null);
   }, [clearSignedInState]);
 
+  useEffect(() => {
+    const onPopState = () => {
+      if (!user) return;
+      navigateTab(pathToTab(window.location.pathname), user, true);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [user, navigateTab]);
+
   const refreshWorkspace = useCallback(async (selectedOccasion: string) => {
+    const seq = ++workspaceReqSeqRef.current;
     setWorkspaceLoading(true);
     setWorkspaceError(null);
+    setRecommendationsError(null);
+    setStatusError(null);
     try {
-      const [meRes, nextItems, nextRecs, nextSaved, nextStatus] = await Promise.all([
+      const [meRes, itemsRes, recsRes, savedRes, statusRes] = await Promise.allSettled([
         api.getMe(),
         api.getItems(),
         api.getRecommendations(selectedOccasion),
         api.getSavedOutfits(),
         api.getProjectStatus(),
       ]);
-      setCsrfToken(meRes.csrf_token);
-      setUser(meRes.user);
-      setItems(nextItems);
-      setRecommendations(nextRecs);
-      setSavedOutfits(nextSaved);
-      setProjectStatus(nextStatus);
-    } catch (err) {
-      setWorkspaceError(
-        err instanceof Error ? err.message : "Could not load workspace data from the local server."
-      );
+
+      // Ignore stale responses if the user signed out or triggered a newer refresh
+      if (seq !== workspaceReqSeqRef.current) return;
+
+      if (meRes.status === "fulfilled") {
+        setCsrfToken(meRes.value.csrf_token);
+        setUser(meRes.value.user);
+      } else {
+        const err = meRes.reason;
+        if (err instanceof ApiError && (err.status === 401 || err.authCode === "account_disabled")) {
+          clearSignedInState();
+          setAuthBanner({
+            kind: err.authCode === "account_disabled" ? "error" : "warning",
+            text: err.message,
+          });
+          return;
+        }
+        setWorkspaceError(
+          err instanceof Error ? err.message : "Could not load account data from the server."
+        );
+      }
+
+      if (itemsRes.status === "fulfilled") {
+        setItems(itemsRes.value);
+      } else {
+        setWorkspaceError(
+          itemsRes.reason instanceof Error
+            ? itemsRes.reason.message
+            : "Could not load wardrobe items from the server."
+        );
+      }
+
+      if (recsRes.status === "fulfilled") {
+        setRecommendations(recsRes.value);
+      } else {
+        setRecommendationsError(
+          recsRes.reason instanceof Error
+            ? recsRes.reason.message
+            : "Recommendations are temporarily unavailable."
+        );
+      }
+
+      if (savedRes.status === "fulfilled") {
+        setSavedOutfits(savedRes.value);
+      }
+
+      if (statusRes.status === "fulfilled") {
+        setProjectStatus(statusRes.value);
+      } else {
+        setStatusError(
+          statusRes.reason instanceof Error
+            ? statusRes.reason.message
+            : "Could not load pipeline status."
+        );
+      }
     } finally {
-      setWorkspaceLoading(false);
+      if (seq === workspaceReqSeqRef.current) {
+        setWorkspaceLoading(false);
+      }
     }
-  }, []);
+  }, [clearSignedInState]);
 
   // Bootstrap metadata and check existing HttpOnly session
   useEffect(() => {
@@ -139,6 +254,8 @@ export function App() {
           setCsrfToken(session.csrf_token);
           setUser(session.user);
           setOccasion(session.user.default_occasion);
+          navigateTab(pathToTab(window.location.pathname), session.user, true);
+          setBootLoading(false);
           await refreshWorkspace(session.user.default_occasion);
         } catch (err) {
           if (cancelled) return;
@@ -146,6 +263,11 @@ export function App() {
             setAuthBanner({ kind: "error", text: err.message });
           } else if (err instanceof ApiError && err.authCode === "session_expired") {
             setAuthBanner({ kind: "warning", text: err.message });
+          } else if (pathToTab(window.location.pathname) === "admin") {
+            setAuthBanner({
+              kind: "warning",
+              text: "Please sign in with an administrator account to access the Admin area.",
+            });
           }
           clearSignedInState();
         }
@@ -165,14 +287,15 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [clearSignedInState, refreshWorkspace]);
+  }, [clearSignedInState, navigateTab, refreshWorkspace]);
 
   const handleAuthenticated = async (session: AuthSessionResponse, toastMessage: string) => {
     setAuthBanner(null);
     setCsrfToken(session.csrf_token);
     setUser(session.user);
     setOccasion(session.user.default_occasion);
-    setActiveTab("recommendations");
+    const requestedTab = pathToTab(window.location.pathname);
+    navigateTab(requestedTab === "admin" ? "admin" : "recommendations", session.user, true);
     await refreshWorkspace(session.user.default_occasion);
     showToast(toastMessage);
   };
@@ -355,6 +478,9 @@ export function App() {
 
   return (
     <div>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <header className="studio-header">
         <div className="header-inner">
           <div className="brand-block">
@@ -366,7 +492,8 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === "recommendations" ? "active" : ""}`}
-              onClick={() => setActiveTab("recommendations")}
+              aria-current={activeTab === "recommendations" ? "page" : undefined}
+              onClick={() => navigateTab("recommendations", user)}
             >
               <Layers size={14} />
               Recommendations
@@ -374,7 +501,8 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === "wardrobe" ? "active" : ""}`}
-              onClick={() => setActiveTab("wardrobe")}
+              aria-current={activeTab === "wardrobe" ? "page" : undefined}
+              onClick={() => navigateTab("wardrobe", user)}
             >
               <Shirt size={14} />
               Wardrobe <span className="tabular">({user.wardrobe_count})</span>
@@ -382,7 +510,8 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === "saved" ? "active" : ""}`}
-              onClick={() => setActiveTab("saved")}
+              aria-current={activeTab === "saved" ? "page" : undefined}
+              onClick={() => navigateTab("saved", user)}
             >
               <Bookmark size={14} />
               Saved <span className="tabular">({user.saved_outfit_count})</span>
@@ -390,7 +519,8 @@ export function App() {
             <button
               type="button"
               className={`nav-tab ${activeTab === "settings" ? "active" : ""}`}
-              onClick={() => setActiveTab("settings")}
+              aria-current={activeTab === "settings" ? "page" : undefined}
+              onClick={() => navigateTab("settings", user)}
             >
               <Settings size={14} />
               Settings
@@ -399,7 +529,8 @@ export function App() {
               <button
                 type="button"
                 className={`nav-tab ${activeTab === "status" ? "active" : ""}`}
-                onClick={() => setActiveTab("status")}
+                aria-current={activeTab === "status" ? "page" : undefined}
+                onClick={() => navigateTab("status", user)}
               >
                 <Activity size={14} />
                 Pipeline
@@ -409,7 +540,8 @@ export function App() {
               <button
                 type="button"
                 className={`nav-tab ${activeTab === "admin" ? "active" : ""}`}
-                onClick={() => setActiveTab("admin")}
+                aria-current={activeTab === "admin" ? "page" : undefined}
+                onClick={() => navigateTab("admin", user)}
               >
                 <Shield size={14} />
                 Admin
@@ -483,7 +615,20 @@ export function App() {
         </div>
       )}
 
-      <main className="studio-main">
+      <main id="main-content" className="studio-main">
+        {permissionNotice && (
+          <div
+            className="alert-error"
+            role="alert"
+            style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}
+          >
+            <span>{permissionNotice}</span>
+            <button type="button" className="btn btn-sm" onClick={() => setPermissionNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {activeTab === "recommendations" && (
           <RecommendationsView
             ownerName={user.name}
@@ -492,7 +637,7 @@ export function App() {
             categories={metadata.categories}
             data={recommendations}
             loading={workspaceLoading}
-            error={workspaceError}
+            error={recommendationsError ?? workspaceError}
             submittingOutfitId={submittingOutfitId}
             savingOutfitId={savingOutfitId}
             movement={movement}
@@ -500,6 +645,7 @@ export function App() {
             onFeedback={handleFeedback}
             onToggleSaveOutfit={handleToggleSaveOutfit}
             onOpenUpload={handleOpenUpload}
+            onRetry={() => refreshWorkspace(occasion)}
           />
         )}
 
@@ -513,6 +659,7 @@ export function App() {
             error={workspaceError}
             onOpenUpload={handleOpenUpload}
             onChanged={handleWardrobeChanged}
+            onRetry={() => refreshWorkspace(occasion)}
           />
         )}
 
@@ -523,7 +670,7 @@ export function App() {
             occasions={metadata.occasions}
             loading={workspaceLoading}
             onChanged={handleWardrobeChanged}
-            onGoRecommendations={() => setActiveTab("recommendations")}
+            onGoRecommendations={() => navigateTab("recommendations", user)}
           />
         )}
 
@@ -551,7 +698,8 @@ export function App() {
           <ProjectStatusView
             status={projectStatus}
             loading={workspaceLoading}
-            error={workspaceError}
+            error={statusError ?? workspaceError}
+            onRetry={() => refreshWorkspace(occasion)}
           />
         )}
 

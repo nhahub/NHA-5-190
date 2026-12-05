@@ -1127,14 +1127,14 @@ class WardiqPipelineAdapter:
             template_phrase = f" across {', '.join(templates)}" if templates else ""
             wus_val = top_wus.get("wus")
             wus_phrase = (
-                f" WUS utility score: {wus_val:.3f} ({top_wus.get('wus_status', 'partial')})."
+                f" Provisional WUS score: {wus_val:.3f} ({top_wus.get('wus_status', 'partial')}, starting weights)."
                 if isinstance(wus_val, (int, float))
                 else ""
             )
             plain_explanation = (
-                f"{status_phrase} Adding {friendly} unlocks {unlocked} new valid outfit "
-                f"combination{'s' if unlocked != 1 else ''}{template_phrase}, growing your wardrobe "
-                f"from {baseline} to {baseline + unlocked} complete outfits.{wus_phrase}"
+                f"{status_phrase} Simulating {friendly} (synthetic category candidate, not a real retail product) "
+                f"unlocks {unlocked} new valid outfit combination{'s' if unlocked != 1 else ''}{template_phrase}, "
+                f"growing your wardrobe from {baseline} to {baseline + unlocked} complete outfits.{wus_phrase}"
             )
 
             alternatives = []
@@ -1243,7 +1243,8 @@ class WardiqPipelineAdapter:
                 milestone="M2",
                 name="CIE LAB Color Extraction",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based / deterministic",
+                mode_tag="rule_based",
                 module_or_provider="wardiq.clothing.color_extraction.extract_palette (wardiq.color.v1)",
                 detail="Extracts deterministic 5-color CIE LAB D65/2° palettes using WARDIQ default ColorConfig on every garment photo.",
             ),
@@ -1253,14 +1254,17 @@ class WardiqPipelineAdapter:
                 name="Garment Screening & Pinned CLIP 512-d Embeddings",
                 status="connected_wardiq" if self._garment_detector.is_available else "waiting_artifact",
                 status_label=(
-                    "Connected to WARDIQ CLIP model"
+                    "Trained (zero-shot CLIP)"
                     if self._garment_detector.is_available
-                    else "Waiting for model artifact"
+                    else "Unavailable (model missing)"
                 ),
+                mode_tag="trained_provisional" if self._garment_detector.is_available else "unavailable",
                 module_or_provider=f"wardiq.representation.clip_embeddings ({self._garment_detector.source_description})",
                 detail=(
                     "Screens uploads and extracts L2-normalized float32 512-d embeddings using pinned "
-                    f"{PINNED_CLIP_MODEL_ID}@{PINNED_CLIP_REVISION[:12]} for pair_features_v1."
+                    f"{PINNED_CLIP_MODEL_ID}@{PINNED_CLIP_REVISION[:12]} for pair_features_v1. "
+                    "Garment screening rejects < 35% confidence, marks 35%–72% as uncertain (asking for a clearer photo), "
+                    "and accepts >= 72% with manual category confirmation; cluttered backgrounds, folded clothes, or dim lighting can still yield uncertain results."
                 ),
             ),
             CapabilityStatusItem(
@@ -1268,7 +1272,8 @@ class WardiqPipelineAdapter:
                 milestone="M3",
                 name="Candidate Generation & Structural Rules",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based",
+                mode_tag="rule_based",
                 module_or_provider="wardiq.compatibility.candidate_generator + configs/m3/candidate_generation_v1.json",
                 detail="Generates structurally valid outfit templates, enforces mutual exclusions, and computes deterministic SHA-256 outfit IDs.",
             ),
@@ -1280,13 +1285,18 @@ class WardiqPipelineAdapter:
                     "connected_wardiq" if self._garment_detector.is_available else "demo_rules"
                 ),
                 status_label=(
-                    "Connected (Provisional M3 LR)"
+                    "Trained (provisional, uncalibrated)"
                     if self.m3_lr_active
                     else (
-                        "Connected (WARDIQ rule_baseline)"
+                        "Rule-based (WARDIQ baseline)"
                         if self._garment_detector.is_available
                         else "Demo fallback"
                     )
+                ),
+                mode_tag=(
+                    "trained_provisional"
+                    if self.m3_lr_active
+                    else ("rule_based" if self._garment_detector.is_available else "demo_fallback")
                 ),
                 module_or_provider=(
                     f"wardiq.compatibility.pair_features (1,214-d) + logistic_regression.joblib (sha256={(self.m3_lr_sha256 or '')[:12]})"
@@ -1307,7 +1317,8 @@ class WardiqPipelineAdapter:
                 milestone="M3",
                 name="Outfit Compatibility Score (OCS) Aggregation",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based",
+                mode_tag="rule_based",
                 module_or_provider=f"wardiq.compatibility.ocs.score_outfit (contract v{OCS_CONTRACT_VERSION})",
                 detail="Aggregates pairwise compatibility scores across relevant category pairs without silently dropping failures.",
             ),
@@ -1316,20 +1327,22 @@ class WardiqPipelineAdapter:
                 milestone="M4",
                 name="Explicit Feedback & Preference Profile",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based (explicit feedback)",
+                mode_tag="rule_based",
                 module_or_provider=f"wardiq.personalization.preferences.Preferences ({FEEDBACK_VERSION})",
-                detail="Rebuilds per-user preferences from persisted Like/Dislike/Clear events and returns explicit None when no evidence exists.",
+                detail="Rebuilds per-user preferences from persisted Like/Dislike/Clear events and returns explicit null (None) when no evidence exists.",
             ),
             CapabilityStatusItem(
                 id="m4_context",
                 milestone="M4",
                 name="Evidence-Based Context / Occasion Scoring",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based (explicit tags)",
+                mode_tag="rule_based",
                 module_or_provider=f"wardiq.personalization.context.ContextScorer ({self.context_config_ref})",
                 detail=(
-                    "Evaluates occasion and formality fit strictly from explicit garment style evidence; "
-                    "returns explicit null (`None`) whenever no evidence exists."
+                    "Evaluates occasion and formality fit strictly from explicit garment style tags; "
+                    "returns explicit null (None) whenever no evidence exists."
                 ),
             ),
             CapabilityStatusItem(
@@ -1337,7 +1350,8 @@ class WardiqPipelineAdapter:
                 milestone="M4",
                 name="Personalized Outfit Reranking",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based (provisional weights)",
+                mode_tag="rule_based",
                 module_or_provider=f"wardiq.personalization.rerank.rerank ({self.rerank_config.config_ref})",
                 detail=(
                     "Combines M3 OCS, Preferences, and Context using configs/m4/rerank_v1.json (0.6/0.3/0.1), "
@@ -1349,14 +1363,15 @@ class WardiqPipelineAdapter:
                 milestone="M4",
                 name="Wardrobe Gap Analysis & WUS Utility Scoring",
                 status="connected_wardiq",
-                status_label="Connected to WARDIQ code",
+                status_label="Rule-based (provisional WUS, synthetic gaps)",
+                mode_tag="rule_based",
                 module_or_provider=(
                     f"wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration "
                     f"(configs/m4/wus.json@{self.wus_config['config_version']})"
                 ),
                 detail=(
-                    "Simulates candidate additions, assesses category/embedding redundancy, computes unlocked outfit counts, "
-                    "and emits missing-evidence-safe WardrobeUtility (WUS) records."
+                    "Simulates synthetic category candidates (not real retail products), assesses category/embedding redundancy, "
+                    "computes unlocked outfit counts, and emits missing-evidence-safe WUS records using provisional starting weights."
                 ),
             ),
             CapabilityStatusItem(
@@ -1364,7 +1379,8 @@ class WardiqPipelineAdapter:
                 milestone="M3",
                 name="Legacy Unembedded-Item Pairwise Fallback",
                 status="demo_rules",
-                status_label="Demo fallback (only when CLIP absent)",
+                status_label="Demo fallback (when CLIP absent)",
+                mode_tag="demo_fallback",
                 module_or_provider="studio/backend/app/pipeline_adapter.py (LAB harmony + WARDIQ category rules)",
                 detail=(
                     "Used only for legacy or unembedded garments lacking a verified 512-d CLIP vector; "
@@ -1377,10 +1393,11 @@ class WardiqPipelineAdapter:
                 name="Garment Category Classifier (ResNet-50)",
                 status="connected_wardiq" if self.category_checkpoint_active else "waiting_artifact",
                 status_label=(
-                    "Connected to WARDIQ code"
+                    "Trained (ResNet-50 + manual confirm)"
                     if self.category_checkpoint_active
-                    else "Waiting for model artifact"
+                    else "Manual confirmation (model unavailable)"
                 ),
+                mode_tag="trained_provisional" if self.category_checkpoint_active else "manual",
                 module_or_provider="wardiq.clothing.resnet_category (env: WARDIQ_CATEGORY_CHECKPOINT)",
                 detail=self.category_checkpoint_note,
             ),
@@ -1389,7 +1406,8 @@ class WardiqPipelineAdapter:
                 milestone="M2",
                 name="Garment Attribute Predictor (Fashionpedia 35-attr)",
                 status="waiting_artifact",
-                status_label="Waiting for model artifact",
+                status_label="Unavailable (awaiting artifact)",
+                mode_tag="unavailable",
                 module_or_provider="configs/m2/attribute_vocabulary_v1.json (masked in pair_features_v1)",
                 detail=(
                     "No trained attribute checkpoint exists yet; pair_features_v1 masks unavailable attributes "

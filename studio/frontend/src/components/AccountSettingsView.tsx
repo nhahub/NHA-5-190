@@ -173,8 +173,16 @@ export function AccountSettingsView({
             <h2 style={{ margin: 0, fontSize: 18 }}>Profile &amp; Occasion Preferences</h2>
           </div>
 
-          {profileError && <div className="alert-error">{profileError}</div>}
-          {profileMsg && <div className="alert-success">{profileMsg}</div>}
+          {profileError && (
+            <div className="alert-error" role="alert">
+              {profileError}
+            </div>
+          )}
+          {profileMsg && (
+            <div className="alert-success" role="status">
+              {profileMsg}
+            </div>
+          )}
 
           <form onSubmit={handleSaveProfile}>
             <div className="field-group">
@@ -222,6 +230,7 @@ export function AccountSettingsView({
                     key={occ.id}
                     type="button"
                     className={`tag-toggle ${preferredOccasions.includes(occ.id) ? "selected" : ""}`}
+                    aria-pressed={preferredOccasions.includes(occ.id)}
                     onClick={() => toggleOccasion(occ.id)}
                   >
                     {occ.label}
@@ -238,6 +247,7 @@ export function AccountSettingsView({
                     key={tag}
                     type="button"
                     className={`tag-toggle ${stylePrefs.includes(tag) ? "selected" : ""}`}
+                    aria-pressed={stylePrefs.includes(tag)}
                     onClick={() => toggleStyle(tag)}
                   >
                     {tag.replace("_", " ")}
@@ -264,8 +274,16 @@ export function AccountSettingsView({
                 Changing your password keeps this browser signed in and immediately revokes all other active sessions.
               </p>
 
-              {pwError && <div className="alert-error">{pwError}</div>}
-              {pwSuccess && <div className="alert-success">{pwSuccess}</div>}
+              {pwError && (
+                <div className="alert-error" role="alert">
+                  {pwError}
+                </div>
+              )}
+              {pwSuccess && (
+                <div className="alert-success" role="status">
+                  {pwSuccess}
+                </div>
+              )}
 
               <form onSubmit={handleChangePassword}>
                 <div className="field-group">
@@ -338,7 +356,11 @@ export function AccountSettingsView({
                 feedback history, and active sessions. This action cannot be undone.
               </p>
 
-              {deleteError && <div className="alert-error">{deleteError}</div>}
+              {deleteError && (
+                <div className="alert-error" role="alert">
+                  {deleteError}
+                </div>
+              )}
 
               <form onSubmit={handleDeleteAccount}>
                 <div className="field-group">

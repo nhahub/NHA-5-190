@@ -318,6 +318,7 @@ class CapabilityStatusItem(BaseModel):
     name: str
     status: Literal["connected_wardiq", "demo_rules", "waiting_artifact"]
     status_label: str
+    mode_tag: Literal["trained_provisional", "rule_based", "manual", "demo_fallback", "unavailable"] | None = None
     module_or_provider: str
     detail: str
 
