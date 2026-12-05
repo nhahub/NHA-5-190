@@ -30,7 +30,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 addopts = "-q"
 pythonpath = ["src"]
-testpaths = ["tests"]
+testpaths = ["tests", "WARDIQ_M2_Evaluation/tests"]
 
 [tool.ruff]
 line-length = 100

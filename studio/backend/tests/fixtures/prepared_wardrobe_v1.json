@@ -1,0 +1,57 @@
+{
+  "fixture_id": "prepared_wardrobe_v1",
+  "schema_version": "wardiq.studio-fixture.v1",
+  "description": "Reproducible 7-garment capsule wardrobe (2 tops, 2 bottoms, 2 footwear, 1 bag; missing outerwear) for verifying WARDIQ M3/M4/WUS integration through Studio's FastAPI endpoints.",
+  "occasion": "smart_casual",
+  "items": [
+    {
+      "slug": "top_white_tee",
+      "name": "White Rolled-Sleeve Cotton Tee",
+      "category": "top",
+      "style_tags": ["casual", "minimalist"],
+      "seed_asset": "nadia_top_white_tee.jpg"
+    },
+    {
+      "slug": "top_blue_oxford",
+      "name": "Washed Blue Oxford Shirt",
+      "category": "top",
+      "style_tags": ["smart_casual", "tailored", "minimalist"],
+      "seed_asset": "nadia_top_blue_oxford.jpg"
+    },
+    {
+      "slug": "bottom_black_trousers",
+      "name": "Tailored Black Wool Trousers",
+      "category": "bottom",
+      "style_tags": ["tailored", "smart_casual", "structured"],
+      "seed_asset": "nadia_bottom_black_trousers.jpg"
+    },
+    {
+      "slug": "bottom_indigo_jeans",
+      "name": "Straight Indigo Denim Jeans",
+      "category": "bottom",
+      "style_tags": ["casual", "relaxed"],
+      "seed_asset": "nadia_bottom_indigo_jeans.jpg"
+    },
+    {
+      "slug": "shoe_white_sneakers",
+      "name": "White Leather Low Sneakers",
+      "category": "footwear",
+      "style_tags": ["casual", "minimalist"],
+      "seed_asset": "nadia_shoe_white_sneakers.jpg"
+    },
+    {
+      "slug": "shoe_black_loafers",
+      "name": "Black Slip-On Leather Loafers",
+      "category": "footwear",
+      "style_tags": ["smart_casual", "tailored", "minimalist"],
+      "seed_asset": "nadia_shoe_black_loafers.jpg"
+    },
+    {
+      "slug": "bag_black_tote",
+      "name": "Structured Black Pebbled Tote",
+      "category": "bag",
+      "style_tags": ["smart_casual", "structured", "tailored"],
+      "seed_asset": "nadia_bag_black_tote.jpg"
+    }
+  ]
+}
