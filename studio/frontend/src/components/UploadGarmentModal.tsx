@@ -1,0 +1,424 @@
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
+import { api } from "../api";
+import type { CategoryMeta, GarmentItem, PhotoInspectionResponse } from "../types";
+
+interface UploadGarmentModalProps {
+  open: boolean;
+  ownerName: string;
+  categories: CategoryMeta[];
+  styleTags: string[];
+  suggestedHintCategory?: string | null;
+  onClose: () => void;
+  onSaved: (item: GarmentItem) => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function stemName(filename: string): string {
+  const withoutExt = filename.replace(/\.[^/.]+$/, "");
+  return withoutExt
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .slice(0, 60);
+}
+
+export function UploadGarmentModal({
+  open,
+  ownerName,
+  categories,
+  styleTags,
+  suggestedHintCategory,
+  onClose,
+  onSaved,
+}: UploadGarmentModalProps) {
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [inspection, setInspection] = useState<PhotoInspectionResponse | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [itemName, setItemName] = useState("");
+  const [category, setCategory] = useState("");
+  const [categoryConfirmed, setCategoryConfirmed] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+
+  const inspectSeqRef = useRef(0);
+  const submittingRef = useRef(false);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      inspectSeqRef.current += 1;
+      submittingRef.current = false;
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setFile(null);
+      setPreviewUrl(null);
+      setInspection(null);
+      setInspecting(false);
+      setSaving(false);
+      setError(null);
+      setItemName("");
+      setCategory("");
+      setCategoryConfirmed(false);
+      setSelectedTags([]);
+      return;
+    }
+    const prevActive = document.activeElement as HTMLElement | null;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !submittingRef.current) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      prevActive?.focus();
+    };
+  }, [open, onClose]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  if (!open) return null;
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0] || null;
+    const seq = ++inspectSeqRef.current;
+    setError(null);
+    setInspection(null);
+    setCategory("");
+    setCategoryConfirmed(false);
+
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+    }
+    setFile(picked);
+    if (!picked) {
+      setInspecting(false);
+      return;
+    }
+
+    const nextPreview = URL.createObjectURL(picked);
+    setPreviewUrl(nextPreview);
+    setItemName(stemName(picked.name));
+
+    setInspecting(true);
+    try {
+      const result = await api.inspectPhoto(picked);
+      if (seq !== inspectSeqRef.current) return;
+      setInspection(result);
+      if (result.suggested_category) {
+        setCategory(result.suggested_category);
+        setCategoryConfirmed(false);
+      }
+    } catch (err) {
+      if (seq !== inspectSeqRef.current) return;
+      setInspection(null);
+      setError(err instanceof Error ? err.message : "Could not process the selected photo.");
+    } finally {
+      if (seq === inspectSeqRef.current) {
+        setInspecting(false);
+      }
+    }
+  };
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (submittingRef.current || saving) return;
+    if (!file || !inspection) {
+      setError("Please choose a valid JPEG, PNG, or WebP clothing photo first.");
+      return;
+    }
+    if (!itemName.trim()) {
+      setError("Please enter a name for this garment.");
+      return;
+    }
+    if (!category || !categoryConfirmed) {
+      setError("Please select and confirm the editable Category before saving.");
+      return;
+    }
+
+    submittingRef.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.uploadItem({
+        file,
+        name: itemName.trim(),
+        category,
+        styleTags: selectedTags,
+      });
+      onSaved(saved);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save garment.");
+    } finally {
+      submittingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const canSave = Boolean(
+    file && inspection && itemName.trim() && category && categoryConfirmed && !saving && !inspecting
+  );
+
+  const step1Done = Boolean(inspection);
+  const step2Done = Boolean(inspection && category && categoryConfirmed);
+
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
+      <div className="modal-card">
+        <div className="modal-header">
+          <div>
+            <h2 id="upload-modal-title" className="modal-title">
+              Add Garment for {ownerName}
+            </h2>
+            <p className="section-subtitle" style={{ marginTop: 4 }}>
+              Upload one clothing photo (JPEG, PNG, or WebP). Stored privately with WARDIQ CIE LAB color extraction and CLIP garment screening.
+            </p>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="upload-steps" aria-label="Upload progress">
+          <span className={`upload-step-pill ${step1Done ? "done" : "active"}`}>
+            1. {inspecting ? "Checking photo…" : step1Done ? "Photo verified" : "Select & check photo"}
+          </span>
+          <span className={`upload-step-pill ${step2Done ? "done" : step1Done ? "active" : ""}`}>
+            2. {step2Done ? "Category confirmed" : "Confirm category"}
+          </span>
+          <span className={`upload-step-pill ${saving ? "active" : ""}`}>
+            3. {saving ? "Saving garment…" : "Save to wardrobe"}
+          </span>
+        </div>
+
+        {suggestedHintCategory && (
+          <div className="alert-info">
+            <strong>Wardrobe gap tip:</strong> Uploading{" "}
+            <strong>{categories.find((c) => c.id === suggestedHintCategory)?.label ?? suggestedHintCategory}</strong>{" "}
+            will unlock new valid outfit combinations.
+          </div>
+        )}
+
+        {error && (
+          <div className="alert-error" role="alert">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <div className="field-group">
+            <label className="field-label" htmlFor="garment-photo-input">
+              Clothing photo
+            </label>
+            <div className="upload-dropzone">
+              <ImagePlus size={22} style={{ color: "var(--green-800)", marginBottom: 6 }} />
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                {file ? file.name : "Select one garment photo (JPEG, PNG, or WebP · max 8 MB)"}
+              </div>
+              <input
+                id="garment-photo-input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                onChange={handleFileChange}
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          {previewUrl && (
+            <div className="upload-preview-row">
+              <img src={previewUrl} alt="Selected garment preview" className="upload-preview-img" />
+              <div>
+                {inspecting ? (
+                  <div style={{ fontWeight: 600, color: "var(--green-800)" }}>
+                    Validating photo, checking for a garment, &amp; extracting CIE LAB palette…
+                  </div>
+                ) : inspection ? (
+                  <>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                      <CheckCircle2 size={16} style={{ color: "var(--green-700)" }} />
+                      <strong style={{ fontSize: 13 }}>
+                        Verified {inspection.format} · {inspection.width}×{inspection.height}px ·{" "}
+                        {formatBytes(inspection.size_bytes)}
+                      </strong>
+                    </div>
+                    <div className="palette-strip" style={{ marginBottom: 6 }}>
+                      <span className="swatch-dots">
+                        {inspection.color_palette.map((sw, idx) => (
+                          <span
+                            key={idx}
+                            className="swatch-dot"
+                            style={{ backgroundColor: sw.hex }}
+                            title={`${sw.name} (${Math.round(sw.proportion * 100)}%)`}
+                          />
+                        ))}
+                      </span>
+                      <span className="color-label-text">
+                        Dominant: <strong>{inspection.dominant_color_name}</strong>
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      <span className="badge badge-wardiq">Connected: {inspection.color_extractor_version}</span>
+                      {inspection.garment_confidence != null && (
+                        <span className="badge badge-wardiq">
+                          Garment verified ({Math.round(inspection.garment_confidence * 100)}%)
+                        </span>
+                      )}
+                    </div>
+                    {inspection.suggested_category ? (
+                      <div style={{ marginTop: 8, fontSize: 12, color: "var(--green-800)" }}>
+                        <Sparkles size={13} style={{ verticalAlign: "text-bottom" }} /> Model suggestion:{" "}
+                        <strong>{inspection.suggested_category}</strong> (
+                        {Math.round((inspection.prediction_confidence ?? 0) * 100)}%) — confirm or override below.
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 8, fontSize: 12, color: "var(--ink-muted)" }}>
+                        Manual categorization active — confirm the editable Category below before saving.
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div style={{ fontSize: 12.5, color: "var(--rose-ink)", fontWeight: 600 }}>
+                    {error || "Photo check failed. Choose a clear photo of one clothing item."}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="garment-name-input">
+              Item name
+            </label>
+            <input
+              id="garment-name-input"
+              type="text"
+              className="text-input"
+              maxLength={80}
+              placeholder="e.g. Camel Tailored Wool Coat"
+              value={itemName}
+              onChange={(e) => setItemName(e.target.value)}
+            />
+          </div>
+
+          <div className="field-group">
+            <label className="field-label" htmlFor="garment-category">
+              Category
+            </label>
+            <select
+              id="garment-category"
+              className="select-input"
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                setCategoryConfirmed(Boolean(e.target.value));
+              }}
+              required
+            >
+              <option value="">Select category to confirm…</option>
+              <optgroup label="Core outfit template categories">
+                {categories
+                  .filter((c) => c.template_active)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label} — {c.description}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Additional WARDIQ taxonomy categories">
+                {categories
+                  .filter((c) => !c.template_active)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label} — {c.description}
+                    </option>
+                  ))}
+              </optgroup>
+            </select>
+
+            {category && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  marginTop: 4,
+                  fontSize: 12.5,
+                  color: "var(--green-900)",
+                  fontWeight: 600,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={categoryConfirmed}
+                  onChange={(e) => setCategoryConfirmed(e.target.checked)}
+                />
+                Confirm category &quot;{categories.find((c) => c.id === category)?.label ?? category}&quot; before saving
+              </label>
+            )}
+          </div>
+
+          <div className="field-group">
+            <span className="field-label">
+              Optional context tags (used by WARDIQ M4 ContextScorer; leave unselected for null / no evidence)
+            </span>
+            <div className="tag-toggle-grid">
+              {styleTags.map((tag) => {
+                const selected = selectedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={`tag-toggle ${selected ? "selected" : ""}`}
+                    aria-pressed={selected}
+                    onClick={() => toggleTag(tag)}
+                  >
+                    {tag.replace("_", " ")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="modal-footer">
+            <button type="button" className="btn" onClick={onClose} disabled={saving}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={!canSave}>
+              {saving ? "Saving garment…" : "Save to wardrobe"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

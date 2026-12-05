@@ -1,0 +1,353 @@
+import type {
+  AdminAuditEventRecord,
+  AdminUserDetailResponse,
+  AdminUserSummary,
+  AuthSessionResponse,
+  GarmentItem,
+  MetadataResponse,
+  PhotoInspectionResponse,
+  ProjectStatusResponse,
+  RecommendationResponse,
+  SavedOutfitRecord,
+  UserPublic,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+  authCode: string | null;
+
+  constructor(message: string, status: number, authCode: string | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.authCode = authCode;
+  }
+}
+
+let activeCsrfToken: string | null = null;
+let activeSessionGeneration = 0;
+let authInvalidHandler: ((reason: string, authCode: string | null) => void) | null = null;
+
+export function setCsrfToken(token: string | null) {
+  activeCsrfToken = token;
+}
+
+export function setSessionGeneration(generation: number) {
+  activeSessionGeneration = generation;
+}
+
+export function setAuthInvalidHandler(handler: ((reason: string, authCode: string | null) => void) | null) {
+  authInvalidHandler = handler;
+}
+
+async function request<T>(
+  url: string,
+  init: RequestInit = {},
+  options: { skipAuthRedirect?: boolean } = {}
+): Promise<T> {
+  const reqSessionGeneration = activeSessionGeneration;
+  const method = (init.method || "GET").toUpperCase();
+  const headers = new Headers(init.headers || undefined);
+
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && activeCsrfToken) {
+    headers.set("X-CSRF-Token", activeCsrfToken);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      credentials: "include",
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to reach the WARDIQ Studio server. Check that the backend is running and try again.",
+      0,
+      "network_error"
+    );
+  }
+
+  const authCode = response.headers.get("X-Auth-Code");
+  let payload: unknown = null;
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    payload = await response.json();
+  }
+
+  if (!response.ok) {
+    const detail =
+      payload && typeof payload === "object" && "detail" in payload
+        ? typeof (payload as { detail: unknown }).detail === "string"
+          ? String((payload as { detail: unknown }).detail)
+          : JSON.stringify((payload as { detail: unknown }).detail)
+        : `Request failed with status ${response.status}.`;
+
+    if (
+      !options.skipAuthRedirect &&
+      authInvalidHandler &&
+      reqSessionGeneration === activeSessionGeneration &&
+      (response.status === 401 || (response.status === 403 && authCode === "account_disabled"))
+    ) {
+      authInvalidHandler(detail, authCode);
+    }
+    throw new ApiError(detail, response.status, authCode);
+  }
+
+  return payload as T;
+}
+
+export const api = {
+  getMetadata(): Promise<MetadataResponse> {
+    return request<MetadataResponse>("/api/metadata", {}, { skipAuthRedirect: true });
+  },
+
+  getMe(): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>("/api/auth/me", {}, { skipAuthRedirect: true });
+  },
+
+  register(payload: { name: string; email: string; password: string }): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>(
+      "/api/auth/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      { skipAuthRedirect: true }
+    );
+  },
+
+  login(payload: { email: string; password: string }): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>(
+      "/api/auth/login",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      { skipAuthRedirect: true }
+    );
+  },
+
+  logout(): Promise<{ signed_out: boolean }> {
+    return request<{ signed_out: boolean }>("/api/auth/logout", { method: "POST" }, { skipAuthRedirect: true });
+  },
+
+  startDemo(templateId: string): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>(
+      "/api/demo/start",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template_id: templateId }),
+      },
+      { skipAuthRedirect: true }
+    );
+  },
+
+  switchDemoTemplate(templateId: string): Promise<UserPublic> {
+    return request<UserPublic>("/api/demo/switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template_id: templateId }),
+    });
+  },
+
+  resetMyDemo(): Promise<UserPublic> {
+    return request<UserPublic>("/api/demo/reset", { method: "POST" });
+  },
+
+  updateAccount(payload: {
+    name?: string;
+    default_occasion?: string;
+    preferred_occasions?: string[];
+    style_preferences?: string[];
+  }): Promise<UserPublic> {
+    return request<UserPublic>("/api/account", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  changePassword(payload: { current_password: string; new_password: string }): Promise<{
+    password_changed: boolean;
+    other_sessions_revoked: number;
+  }> {
+    return request("/api/account/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteAccount(payload: { password: string; confirmation_text: string }): Promise<{
+    deleted: boolean;
+    removed_photos: number;
+  }> {
+    return request(
+      "/api/account/delete",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      { skipAuthRedirect: true }
+    );
+  },
+
+  getItems(params?: {
+    category?: string;
+    color?: string;
+    style?: string;
+    q?: string;
+    sort?: "newest" | "oldest" | "name";
+  }): Promise<GarmentItem[]> {
+    const search = new URLSearchParams();
+    if (params?.category) search.set("category", params.category);
+    if (params?.color) search.set("color", params.color);
+    if (params?.style) search.set("style", params.style);
+    if (params?.q) search.set("q", params.q);
+    if (params?.sort) search.set("sort", params.sort);
+    const qs = search.toString() ? `?${search.toString()}` : "";
+    return request<GarmentItem[]>(`/api/wardrobe/items${qs}`);
+  },
+
+  inspectPhoto(file: File): Promise<PhotoInspectionResponse> {
+    const form = new FormData();
+    form.append("file", file);
+    return request<PhotoInspectionResponse>("/api/uploads/inspect", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  uploadItem(payload: {
+    file: File;
+    name: string;
+    category: string;
+    styleTags: string[];
+  }): Promise<GarmentItem> {
+    const form = new FormData();
+    form.append("file", payload.file);
+    form.append("name", payload.name);
+    form.append("category", payload.category);
+    form.append("style_tags", JSON.stringify(payload.styleTags));
+    return request<GarmentItem>("/api/wardrobe/items", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  updateItem(
+    itemId: string,
+    payload: { name?: string; category?: string; style_tags?: string[] }
+  ): Promise<GarmentItem> {
+    return request<GarmentItem>(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteItem(itemId: string): Promise<{ deleted: boolean; item_id: string }> {
+    return request<{ deleted: boolean; item_id: string }>(
+      `/api/wardrobe/items/${encodeURIComponent(itemId)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  getRecommendations(occasion: string, limit = 12): Promise<RecommendationResponse> {
+    const params = new URLSearchParams({ occasion, limit: String(limit) });
+    return request<RecommendationResponse>(`/api/recommendations?${params.toString()}`);
+  },
+
+  submitFeedback(
+    outfitId: string,
+    action: "like" | "dislike" | "clear"
+  ): Promise<{ event_id: string; action: string }> {
+    return request<{ event_id: string; action: string }>("/api/feedback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outfit_id: outfitId, action }),
+    });
+  },
+
+  getSavedOutfits(): Promise<SavedOutfitRecord[]> {
+    return request<SavedOutfitRecord[]>("/api/saved-outfits");
+  },
+
+  saveOutfit(payload: {
+    outfit_id: string;
+    occasion: string;
+    name?: string;
+    notes?: string;
+  }): Promise<SavedOutfitRecord> {
+    return request<SavedOutfitRecord>("/api/saved-outfits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSavedOutfit(
+    savedId: string,
+    payload: { name?: string; notes?: string }
+  ): Promise<SavedOutfitRecord> {
+    return request<SavedOutfitRecord>(`/api/saved-outfits/${encodeURIComponent(savedId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteSavedOutfit(savedId: string): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(
+      `/api/saved-outfits/${encodeURIComponent(savedId)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  getProjectStatus(): Promise<ProjectStatusResponse> {
+    return request<ProjectStatusResponse>("/api/status");
+  },
+
+  // Admin APIs
+  adminListUsers(params?: { q?: string; status?: string; kind?: string }): Promise<AdminUserSummary[]> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set("q", params.q);
+    if (params?.status) search.set("status", params.status);
+    if (params?.kind) search.set("kind", params.kind);
+    const qs = search.toString() ? `?${search.toString()}` : "";
+    return request<AdminUserSummary[]>(`/api/admin/users${qs}`);
+  },
+
+  adminGetUserDetail(userId: string): Promise<AdminUserDetailResponse> {
+    return request<AdminUserDetailResponse>(`/api/admin/users/${encodeURIComponent(userId)}`);
+  },
+
+  adminDisableUser(userId: string, reason: string): Promise<AdminUserSummary> {
+    return request<AdminUserSummary>(`/api/admin/users/${encodeURIComponent(userId)}/disable`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  adminReactivateUser(userId: string, reason: string): Promise<AdminUserSummary> {
+    return request<AdminUserSummary>(`/api/admin/users/${encodeURIComponent(userId)}/reactivate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  adminListAudit(limit = 100): Promise<AdminAuditEventRecord[]> {
+    return request<AdminAuditEventRecord[]>(`/api/admin/audit?limit=${limit}`);
+  },
+
+  adminGetStatus(): Promise<ProjectStatusResponse> {
+    return request<ProjectStatusResponse>("/api/admin/status");
+  },
+};

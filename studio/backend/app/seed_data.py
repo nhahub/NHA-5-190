@@ -1,0 +1,447 @@
+"""Curated demo templates and isolated per-session demo provisioning & cleanup."""
+
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from PIL import Image
+
+from app.config import SEED_ASSETS_DIR
+from app.db import StudioDatabase
+from app.image_service import encode_garment_jpeg
+from app.pipeline_adapter import WardiqPipelineAdapter
+from app.security import future_utc_iso, hash_password
+from app.storage import PhotoStorage
+
+DEMO_TEMPLATES: list[dict[str, Any]] = [
+    {
+        "id": "nadia_capsule",
+        "name": "Nadia",
+        "subtitle": "Minimalist Capsule",
+        "persona_note": (
+            "Clean neutrals, crisp shirting, and structured staples. Starts with zero feedback "
+            "so you can demonstrate missing preference values and live reranking."
+        ),
+        "default_occasion": "smart_casual",
+        "accent_hint": "Tailored neutrals · Missing outerwear",
+    },
+    {
+        "id": "tariq_utility",
+        "name": "Tariq",
+        "subtitle": "Weekend Utility",
+        "persona_note": (
+            "Relaxed knitwear, denim, khaki chinos, and olive layering. Includes preloaded "
+            "feedback events to illustrate preference-driven reranking."
+        ),
+        "default_occasion": "casual",
+        "accent_hint": "Earthy layers · Preloaded preferences",
+    },
+    {
+        "id": "layla_editorial",
+        "name": "Layla",
+        "subtitle": "Studio Editorial",
+        "persona_note": (
+            "Dress-forward evening and studio staples with two tops waiting for a bottom — "
+            "showcasing high-impact wardrobe gap discovery."
+        ),
+        "default_occasion": "evening",
+        "accent_hint": "Dress-forward · Missing bottom",
+    },
+]
+
+DEMO_TEMPLATE_BY_ID = {t["id"]: t for t in DEMO_TEMPLATES}
+
+TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
+    "nadia_capsule": [
+        {
+            "slug": "top_white_tee",
+            "name": "White Rolled-Sleeve Cotton Tee",
+            "category": "top",
+            "style_tags": ["casual", "minimalist"],
+            "asset": "nadia_top_white_tee.jpg",
+        },
+        {
+            "slug": "top_blue_oxford",
+            "name": "Washed Blue Oxford Shirt",
+            "category": "top",
+            "style_tags": ["smart_casual", "tailored", "minimalist"],
+            "asset": "nadia_top_blue_oxford.jpg",
+        },
+        {
+            "slug": "bottom_black_trousers",
+            "name": "Tailored Black Wool Trousers",
+            "category": "bottom",
+            "style_tags": ["tailored", "smart_casual", "structured"],
+            "asset": "nadia_bottom_black_trousers.jpg",
+        },
+        {
+            "slug": "bottom_indigo_jeans",
+            "name": "Straight Indigo Denim Jeans",
+            "category": "bottom",
+            "style_tags": ["casual", "relaxed"],
+            "asset": "nadia_bottom_indigo_jeans.jpg",
+        },
+        {
+            "slug": "shoe_white_sneakers",
+            "name": "White Leather Low Sneakers",
+            "category": "footwear",
+            "style_tags": ["casual", "minimalist"],
+            "asset": "nadia_shoe_white_sneakers.jpg",
+        },
+        {
+            "slug": "shoe_black_loafers",
+            "name": "Black Slip-On Leather Loafers",
+            "category": "footwear",
+            "style_tags": ["smart_casual", "tailored", "minimalist"],
+            "asset": "nadia_shoe_black_loafers.jpg",
+        },
+        {
+            "slug": "bag_black_tote",
+            "name": "Structured Black Pebbled Tote",
+            "category": "bag",
+            "style_tags": ["smart_casual", "structured", "tailored"],
+            "asset": "nadia_bag_black_tote.jpg",
+        },
+    ],
+    "tariq_utility": [
+        {
+            "slug": "top_grey_knit",
+            "name": "Charcoal Roll-Neck Knit Sweater",
+            "category": "top",
+            "style_tags": ["smart_casual", "relaxed", "minimalist"],
+            "asset": "tariq_top_grey_knit.jpg",
+        },
+        {
+            "slug": "top_striped_tee",
+            "name": "Spruce Striped Boat-Neck Tee",
+            "category": "top",
+            "style_tags": ["casual", "relaxed"],
+            "asset": "tariq_top_striped_tee.jpg",
+        },
+        {
+            "slug": "bottom_khaki_chinos",
+            "name": "Tapered Khaki Cotton Chinos",
+            "category": "bottom",
+            "style_tags": ["smart_casual", "casual"],
+            "asset": "tariq_bottom_khaki_chinos.jpg",
+        },
+        {
+            "slug": "bottom_crop_denim",
+            "name": "Dark Rinse Everyday Jeans",
+            "category": "bottom",
+            "style_tags": ["casual", "relaxed"],
+            "asset": "tariq_bottom_crop_denim.jpg",
+        },
+        {
+            "slug": "outer_army_jacket",
+            "name": "Olive Utility Button Jacket",
+            "category": "outerwear",
+            "style_tags": ["casual", "relaxed", "structured"],
+            "asset": "tariq_outer_army_jacket.jpg",
+        },
+        {
+            "slug": "shoe_canvas_sneakers",
+            "name": "Minimalist Canvas Low-Tops",
+            "category": "footwear",
+            "style_tags": ["casual", "minimalist"],
+            "asset": "tariq_shoe_canvas_sneakers.jpg",
+        },
+        {
+            "slug": "shoe_suede_boots",
+            "name": "Suede Ankle Boots",
+            "category": "footwear",
+            "style_tags": ["smart_casual", "structured"],
+            "asset": "tariq_shoe_suede_boots.jpg",
+        },
+    ],
+    "layla_editorial": [
+        {
+            "slug": "top_white_blouse",
+            "name": "Tailored Ivory Poplin Blouse",
+            "category": "top",
+            "style_tags": ["tailored", "smart_casual", "minimalist"],
+            "asset": "layla_top_white_blouse.jpg",
+        },
+        {
+            "slug": "top_black_cashmere",
+            "name": "Black Cashmere Turtleneck",
+            "category": "top",
+            "style_tags": ["minimalist", "evening", "tailored"],
+            "asset": "layla_top_black_cashmere.jpg",
+        },
+        {
+            "slug": "dress_emerald_midi",
+            "name": "Forest Green Waisted Shirt Dress",
+            "category": "one_piece",
+            "style_tags": ["evening", "smart_casual", "structured"],
+            "asset": "layla_dress_emerald_midi.jpg",
+        },
+        {
+            "slug": "outer_trench_coat",
+            "name": "Tailored Stone Trench Coat",
+            "category": "outerwear",
+            "style_tags": ["tailored", "structured", "smart_casual"],
+            "asset": "layla_outer_trench_coat.jpg",
+        },
+        {
+            "slug": "shoe_heel_sandals",
+            "name": "Black Leather Heel Sandals",
+            "category": "footwear",
+            "style_tags": ["evening", "tailored"],
+            "asset": "layla_shoe_heel_sandals.jpg",
+        },
+        {
+            "slug": "bag_saffiano_crossbody",
+            "name": "Structured Leather Crossbody",
+            "category": "bag",
+            "style_tags": ["evening", "structured", "minimalist"],
+            "asset": "layla_bag_saffiano_crossbody.jpg",
+        },
+    ],
+}
+
+_SEED_ASSET_CACHE: dict[str, tuple[bytes, int, int, dict[str, Any], list[float] | None, str | None]] = {}
+
+
+def list_demo_template_summaries() -> list[dict[str, Any]]:
+    return [
+        {
+            **tpl,
+            "item_count": len(TEMPLATE_ITEMS.get(tpl["id"], [])),
+        }
+        for tpl in DEMO_TEMPLATES
+    ]
+
+
+def _load_seed_asset(
+    asset_name: str,
+    adapter: WardiqPipelineAdapter,
+    seed_assets_dir: Path = SEED_ASSETS_DIR,
+) -> tuple[bytes, int, int, dict[str, Any], list[float] | None, str | None]:
+    src_path = (seed_assets_dir / asset_name).resolve()
+    key = str(src_path)
+    if key in _SEED_ASSET_CACHE:
+        return _SEED_ASSET_CACHE[key]
+    if not src_path.is_file():
+        raise FileNotFoundError(f"Missing seed asset: {src_path}")
+    with Image.open(src_path) as raw_img:
+        rgb = raw_img.convert("RGB")
+        jpeg_bytes, width, height = encode_garment_jpeg(rgb)
+        color_info = adapter.extract_color_features(rgb)
+        clip_embedding, clip_model_version = adapter.extract_clip_embedding(rgb)
+    result = (jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version)
+    _SEED_ASSET_CACHE[key] = result
+    return result
+
+
+def populate_demo_wardrobe_for_user(
+    db: StudioDatabase,
+    storage: PhotoStorage,
+    adapter: WardiqPipelineAdapter,
+    *,
+    demo_user_id: str,
+    template_id: str,
+    seed_assets_dir: Path = SEED_ASSETS_DIR,
+) -> dict[str, Any]:
+    """Populate an isolated copy of a sample template into a temporary demo account."""
+    if template_id not in DEMO_TEMPLATE_BY_ID:
+        raise ValueError(f"Unknown demo template: {template_id}")
+
+    template = DEMO_TEMPLATE_BY_ID[template_id]
+    specs = TEMPLATE_ITEMS[template_id]
+    base_time = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+    slug_to_item_id: dict[str, str] = {}
+    written_keys: list[str] = []
+
+    try:
+        for idx, spec in enumerate(specs):
+            jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version = _load_seed_asset(
+                spec["asset"], adapter, seed_assets_dir=seed_assets_dir
+            )
+            item_id = f"{demo_user_id}_{spec['slug']}"
+            storage_key = storage.generate_key("demos", demo_user_id, "jpg")
+            storage.put_bytes(storage_key, jpeg_bytes, content_type="image/jpeg")
+            written_keys.append(storage_key)
+
+            ts = (base_time + timedelta(minutes=idx * 3)).isoformat(timespec="microseconds")
+            db.insert_item(
+                {
+                    "id": item_id,
+                    "user_id": demo_user_id,
+                    "name": spec["name"],
+                    "category": spec["category"],
+                    "style_tags": list(spec["style_tags"]),
+                    "storage_key": storage_key,
+                    "storage_backend": storage.backend_name,
+                    "dominant_color_name": color_info["dominant_color_name"],
+                    "dominant_color_hex": color_info["dominant_color_hex"],
+                    "color_palette": color_info["color_palette"],
+                    "color_extractor_version": color_info["color_extractor_version"],
+                    "category_source": "seeded_demo_copy",
+                    "predicted_category": None,
+                    "prediction_confidence": None,
+                    "clip_embedding": clip_embedding,
+                    "clip_model_version": clip_model_version,
+                    "width": width,
+                    "height": height,
+                    "created_at": ts,
+                    "updated_at": ts,
+                }
+            )
+            slug_to_item_id[spec["slug"]] = item_id
+
+        # Preload isolated baseline feedback for Tariq's demo template
+        if template_id == "tariq_utility":
+            from wardiq.compatibility.candidate_generator import compute_stable_outfit_id
+
+            cfg_ver = str(adapter.candidate_rules["config_version"])
+            liked_outfit = compute_stable_outfit_id(
+                [
+                    slug_to_item_id["top_grey_knit"],
+                    slug_to_item_id["bottom_khaki_chinos"],
+                    slug_to_item_id["outer_army_jacket"],
+                    slug_to_item_id["shoe_suede_boots"],
+                ],
+                cfg_ver,
+            )
+            disliked_outfit = compute_stable_outfit_id(
+                [
+                    slug_to_item_id["top_striped_tee"],
+                    slug_to_item_id["bottom_crop_denim"],
+                    slug_to_item_id["shoe_canvas_sneakers"],
+                ],
+                cfg_ver,
+            )
+            db.record_feedback(
+                event_id=f"{demo_user_id}_seed_like_01",
+                user_id=demo_user_id,
+                target_type="outfit",
+                target_id=liked_outfit,
+                action="like",
+                occurred_at=(base_time + timedelta(hours=2)).isoformat(timespec="microseconds"),
+                source="explicit_user",
+            )
+            db.record_feedback(
+                event_id=f"{demo_user_id}_seed_dislike_01",
+                user_id=demo_user_id,
+                target_type="outfit",
+                target_id=disliked_outfit,
+                action="dislike",
+                occurred_at=(base_time + timedelta(hours=2, minutes=5)).isoformat(timespec="microseconds"),
+                source="explicit_user",
+            )
+    except Exception:
+        for key in written_keys:
+            storage.delete(key)
+        raise
+
+    return template
+
+
+def create_isolated_demo_user(
+    db: StudioDatabase,
+    storage: PhotoStorage,
+    adapter: WardiqPipelineAdapter,
+    *,
+    template_id: str,
+    ttl_hours: int,
+    seed_assets_dir: Path = SEED_ASSETS_DIR,
+) -> dict[str, Any]:
+    """Create a brand-new temporary demo account populated from the chosen template."""
+    if template_id not in DEMO_TEMPLATE_BY_ID:
+        raise ValueError(f"Unsupported demo template '{template_id}'.")
+    template = DEMO_TEMPLATE_BY_ID[template_id]
+    demo_user_id = f"demo_{uuid4().hex[:12]}"
+    email = f"{demo_user_id}@demo.wardiq.local"
+    locked_hash = hash_password(secrets.token_urlsafe(24))
+    expires_at = future_utc_iso(hours=ttl_hours)
+
+    db.create_user(
+        user_id=demo_user_id,
+        name=f"{template['name']} (Demo)",
+        email_normalized=email.lower(),
+        email_display=email,
+        password_hash=locked_hash,
+        role="user",
+        account_kind="demo",
+        default_occasion=template["default_occasion"],
+        preferred_occasions=[template["default_occasion"], "casual"],
+        style_preferences=[],
+        demo_template_id=template_id,
+        expires_at=expires_at,
+    )
+
+    try:
+        populate_demo_wardrobe_for_user(
+            db,
+            storage,
+            adapter,
+            demo_user_id=demo_user_id,
+            template_id=template_id,
+            seed_assets_dir=seed_assets_dir,
+        )
+    except Exception:
+        keys = db.delete_user_and_collect_storage_keys(demo_user_id)
+        for key in keys:
+            storage.delete(key)
+        raise
+
+    user = db.get_user_by_id(demo_user_id)
+    assert user is not None
+    return user
+
+
+def reset_or_switch_demo_user(
+    db: StudioDatabase,
+    storage: PhotoStorage,
+    adapter: WardiqPipelineAdapter,
+    *,
+    demo_user_id: str,
+    template_id: str,
+    seed_assets_dir: Path = SEED_ASSETS_DIR,
+) -> dict[str, Any]:
+    """Reset or switch ONLY this single temporary demo account without touching any other user."""
+    if template_id not in DEMO_TEMPLATE_BY_ID:
+        raise ValueError(f"Unsupported demo template '{template_id}'.")
+    template = DEMO_TEMPLATE_BY_ID[template_id]
+
+    old_keys = db.clear_user_wardrobe_and_feedback_collect_keys(demo_user_id)
+    for key in old_keys:
+        storage.delete(key)
+
+    db.update_user_profile(
+        demo_user_id,
+        name=f"{template['name']} (Demo)",
+        default_occasion=template["default_occasion"],
+        preferred_occasions=[template["default_occasion"], "casual"],
+        demo_template_id=template_id,
+    )
+    populate_demo_wardrobe_for_user(
+        db,
+        storage,
+        adapter,
+        demo_user_id=demo_user_id,
+        template_id=template_id,
+        seed_assets_dir=seed_assets_dir,
+    )
+    user = db.get_user_by_id(demo_user_id)
+    assert user is not None
+    return user
+
+
+def cleanup_expired_demo_sessions(db: StudioDatabase, storage: PhotoStorage) -> dict[str, int]:
+    """Delete expired temporary demo accounts and remove their stored photos."""
+    expired = db.list_expired_demo_users()
+    removed_users = 0
+    removed_files = 0
+    for row in expired:
+        keys = db.delete_user_and_collect_storage_keys(row["id"])
+        removed_users += 1
+        for key in keys:
+            if storage.delete(key):
+                removed_files += 1
+    return {"removed_demo_accounts": removed_users, "removed_photo_files": removed_files}

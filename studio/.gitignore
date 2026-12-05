@@ -1,0 +1,22 @@
+# Exclude Studio local runtime databases, uploaded user photos, secrets, backups, caches, and build outputs
+.env
+.env.*
+!.env.example
+backend/data/
+backups/
+test_runtime_data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.joblib
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+frontend/playwright-report/
+frontend/test-results/
+frontend/e2e-screenshots/

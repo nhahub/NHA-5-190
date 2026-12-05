@@ -1,0 +1,1233 @@
+"""FastAPI application for WARDIQ Studio with Auth, Private Wardrobes, Isolated Demos, and Admin."""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import (
+    ALLOWED_IMAGE_FORMATS,
+    DB_PATH,
+    MAX_IMAGE_HEIGHT,
+    MAX_IMAGE_WIDTH,
+    MAX_UPLOAD_BYTES,
+    MAX_WARDROBE_ITEMS_PER_USER,
+    MIN_IMAGE_HEIGHT,
+    MIN_IMAGE_WIDTH,
+    OCCASIONS,
+    STORAGE_BACKEND,
+    STORAGE_DIR,
+    STYLE_TAG_OPTIONS,
+    VALID_CATEGORY_IDS,
+    VALID_OCCASION_IDS,
+    WARDIQ_CATEGORIES,
+    SecuritySettings,
+    load_security_settings,
+)
+from app.db import StudioDatabase
+from app.image_service import (
+    PhotoValidationError,
+    encode_garment_jpeg,
+    validate_and_decode_photo,
+)
+from app.pipeline_adapter import WardiqPipelineAdapter
+from app.schemas import (
+    AccountUpdateRequest,
+    AdminAuditEventRecord,
+    AdminDisableAccountRequest,
+    AdminReactivateAccountRequest,
+    AdminUserDetailResponse,
+    AdminUserSummary,
+    AuthSessionResponse,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    DemoStartRequest,
+    DemoTemplateSummary,
+    FeedbackHistoryItem,
+    FeedbackRequest,
+    FeedbackResponse,
+    GarmentItem,
+    GarmentUpdateRequest,
+    LoginRequest,
+    MetadataResponse,
+    PhotoInspectionResponse,
+    ProjectStatusResponse,
+    RecommendationResponse,
+    RegisterRequest,
+    SavedOutfitRecord,
+    SavedOutfitUpdateRequest,
+    SaveOutfitRequest,
+    UserPublic,
+)
+from app.security import (
+    generate_opaque_token,
+    hash_password,
+    hash_session_token,
+    normalize_email,
+    utc_now_iso,
+    validate_password_policy,
+    verify_csrf_token,
+    verify_password,
+)
+from app.seed_data import (
+    DEMO_TEMPLATE_BY_ID,
+    cleanup_expired_demo_sessions,
+    create_isolated_demo_user,
+    list_demo_template_summaries,
+    reset_or_switch_demo_user,
+)
+from app.storage import PhotoStorage, StorageError, create_photo_storage
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("wardiq_studio")
+
+
+@dataclass(frozen=True)
+class AuthContext:
+    user: dict[str, Any]
+    session: dict[str, Any]
+
+
+def _public_user(user: dict[str, Any]) -> UserPublic:
+    return UserPublic(
+        id=user["id"],
+        name=user["name"],
+        email=user["email"],
+        role=user["role"],
+        account_kind=user["account_kind"],
+        status=user["status"],
+        default_occasion=user["default_occasion"],
+        preferred_occasions=user["preferred_occasions"],
+        style_preferences=user["style_preferences"],
+        demo_template_id=user.get("demo_template_id"),
+        expires_at=user.get("expires_at"),
+        created_at=user["created_at"],
+        last_login_at=user.get("last_login_at"),
+        wardrobe_count=user.get("wardrobe_count", 0),
+        saved_outfit_count=user.get("saved_outfit_count", 0),
+        feedback_count=user.get("feedback_count", 0),
+    )
+
+
+def _admin_user_summary(user: dict[str, Any]) -> AdminUserSummary:
+    return AdminUserSummary(
+        id=user["id"],
+        name=user["name"],
+        email=user["email"],
+        role=user["role"],
+        account_kind=user["account_kind"],
+        status=user["status"],
+        disabled_reason=user.get("disabled_reason"),
+        disabled_at=user.get("disabled_at"),
+        created_at=user["created_at"],
+        last_login_at=user.get("last_login_at"),
+        wardrobe_count=user.get("wardrobe_count", 0),
+        saved_outfit_count=user.get("saved_outfit_count", 0),
+        feedback_count=user.get("feedback_count", 0),
+        active_sessions=user.get("active_sessions", 0),
+    )
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if forwarded:
+        return forwarded[:64]
+    if request.client and request.client.host:
+        return str(request.client.host)[:64]
+    return "127.0.0.1"
+
+
+def create_app(
+    *,
+    db_path: Path = DB_PATH,
+    storage_dir: Path = STORAGE_DIR,
+    storage_backend: str = STORAGE_BACKEND,
+    checkpoint_path: str | None = None,
+    security_settings: SecuritySettings | None = None,
+    photo_storage: PhotoStorage | None = None,
+) -> FastAPI:
+    """App factory supporting local server, future Azure deployment, and isolated pytest runs."""
+    settings = security_settings or load_security_settings()
+    db = StudioDatabase(db_path=db_path, auto_migrate=True)
+    storage = photo_storage or create_photo_storage(storage_backend, Path(storage_dir))
+    adapter = (
+        WardiqPipelineAdapter(checkpoint_path=checkpoint_path)
+        if checkpoint_path is not None
+        else WardiqPipelineAdapter()
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        cleaned = cleanup_expired_demo_sessions(db, storage)
+        if cleaned["removed_demo_accounts"] > 0:
+            logger.info("Cleaned up expired demo sessions on startup: %s", cleaned)
+        yield
+
+    app = FastAPI(
+        title="WARDIQ Studio API",
+        version="2.0.0",
+        description="Local presentation backend with private accounts, isolated demos, and admin dashboard.",
+        lifespan=lifespan,
+    )
+
+    app.state.db = db
+    app.state.storage = storage
+    app.state.adapter = adapter
+    app.state.security = settings
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", settings.csrf_header_name],
+    )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error in WARDIQ Studio API: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "An unexpected server error occurred. Please try again."},
+        )
+
+    def _set_session_cookie(response: Response, raw_token: str, *, ttl_hours: int) -> None:
+        response.set_cookie(
+            key=settings.cookie_name,
+            value=raw_token,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite=settings.cookie_samesite,  # type: ignore[arg-type]
+            max_age=ttl_hours * 3600,
+            path="/",
+        )
+
+    def _clear_session_cookie(response: Response) -> None:
+        response.delete_cookie(
+            key=settings.cookie_name,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite=settings.cookie_samesite,  # type: ignore[arg-type]
+            path="/",
+        )
+
+    def _issue_session(
+        request: Request,
+        response: Response,
+        user: dict[str, Any],
+        *,
+        session_kind: str,
+        ttl_hours: int,
+    ) -> AuthSessionResponse:
+        # Rotate any existing session bound to the incoming cookie
+        existing_cookie = request.cookies.get(settings.cookie_name)
+        if existing_cookie:
+            old_hash = hash_session_token(existing_cookie, settings.session_secret)
+            old_session = db.get_session_by_token_hash(old_hash)
+            if old_session:
+                db.revoke_session(old_session["id"], reason="session_rotated")
+
+        raw_token = generate_opaque_token()
+        token_hash = hash_session_token(raw_token, settings.session_secret)
+        csrf_token = generate_opaque_token()
+        session = db.create_session(
+            user_id=user["id"],
+            token_hash=token_hash,
+            csrf_token=csrf_token,
+            session_kind=session_kind,
+            ttl_hours=ttl_hours,
+            user_agent=request.headers.get("user-agent"),
+            ip_address=_client_ip(request),
+        )
+        _set_session_cookie(response, raw_token, ttl_hours=ttl_hours)
+        fresh_user = db.get_user_by_id(user["id"]) or user
+        return AuthSessionResponse(
+            user=_public_user(fresh_user),
+            csrf_token=csrf_token,
+            session_expires_at=session["expires_at"],
+        )
+
+    def _check_origin_header(request: Request) -> None:
+        origin = request.headers.get("origin")
+        if not origin:
+            return
+        allowed = set(settings.cors_origins)
+        # Also allow same-host backend origin for direct calls
+        parsed = urlparse(str(request.base_url))
+        allowed.add(f"{parsed.scheme}://{parsed.netloc}")
+        if origin not in allowed:
+            raise HTTPException(
+                status_code=403,
+                detail={"message": "Request origin is not permitted.", "code": "origin_rejected"},
+            )
+
+    def require_auth(request: Request, response: Response) -> AuthContext:
+        raw_token = request.cookies.get(settings.cookie_name)
+        if not raw_token:
+            raise HTTPException(
+                status_code=401,
+                detail="Please sign in to continue.",
+                headers={"X-Auth-Code": "unauthenticated"},
+            )
+        token_hash = hash_session_token(raw_token, settings.session_secret)
+        session = db.get_session_by_token_hash(token_hash)
+        if session is None:
+            _clear_session_cookie(response)
+            raise HTTPException(
+                status_code=401,
+                detail="Your session is no longer valid. Please sign in again.",
+                headers={"X-Auth-Code": "session_expired"},
+            )
+
+        if session["revoked_at"] is not None:
+            _clear_session_cookie(response)
+            if session.get("revoked_reason") == "account_disabled":
+                raise HTTPException(
+                    status_code=403,
+                    detail="This account has been disabled by an administrator.",
+                    headers={"X-Auth-Code": "account_disabled"},
+                )
+            raise HTTPException(
+                status_code=401,
+                detail="Your session has ended. Please sign in again.",
+                headers={"X-Auth-Code": "session_revoked"},
+            )
+
+        if db.is_session_expired(session):
+            db.revoke_session(session["id"], reason="expired")
+            _clear_session_cookie(response)
+            raise HTTPException(
+                status_code=401,
+                detail="Your session has expired. Please sign in again.",
+                headers={"X-Auth-Code": "session_expired"},
+            )
+
+        user = db.get_user_by_id(session["user_id"])
+        if user is None:
+            db.revoke_session(session["id"], reason="account_deleted")
+            _clear_session_cookie(response)
+            raise HTTPException(
+                status_code=401,
+                detail="This account is no longer available.",
+                headers={"X-Auth-Code": "session_expired"},
+            )
+
+        if user["status"] != "active":
+            db.revoke_all_user_sessions(user["id"], reason="account_disabled")
+            _clear_session_cookie(response)
+            raise HTTPException(
+                status_code=403,
+                detail="This account has been disabled by an administrator.",
+                headers={"X-Auth-Code": "account_disabled"},
+            )
+
+        # Enforce CSRF synchronizer token on every state-changing authenticated request
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            _check_origin_header(request)
+            provided_csrf = request.headers.get(settings.csrf_header_name)
+            if not verify_csrf_token(session["csrf_token"], provided_csrf):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Security verification (CSRF token) failed. Refresh the page and try again.",
+                    headers={"X-Auth-Code": "csrf_failed"},
+                )
+
+        db.touch_session(session["id"])
+        return AuthContext(user=user, session=session)
+
+    def require_admin(auth: AuthContext = Depends(require_auth)) -> AuthContext:
+        if auth.user["role"] != "admin" or auth.user["account_kind"] != "registered":
+            raise HTTPException(
+                status_code=403,
+                detail="Administrator privileges are required for this action.",
+            )
+        return auth
+
+    def _parse_style_tags(raw_tags: str | None) -> list[str]:
+        if not raw_tags:
+            return []
+        raw_tags = raw_tags.strip()
+        if not raw_tags:
+            return []
+        try:
+            parsed = json.loads(raw_tags)
+            if isinstance(parsed, list):
+                tags = [str(t).strip() for t in parsed if str(t).strip()]
+            else:
+                tags = [str(parsed).strip()]
+        except json.JSONDecodeError:
+            tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        return sorted(set(t for t in tags if t in STYLE_TAG_OPTIONS))
+
+    # ------------------------------------------------------------------
+    # Public Health & Metadata
+    # ------------------------------------------------------------------
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "schema_version": db.schema_version,
+            "storage_backend": storage.backend_name,
+        }
+
+    @app.get("/api/metadata", response_model=MetadataResponse)
+    def get_metadata() -> MetadataResponse:
+        return MetadataResponse(
+            categories=WARDIQ_CATEGORIES,
+            occasions=OCCASIONS,
+            style_tags=STYLE_TAG_OPTIONS,
+            demo_templates=[DemoTemplateSummary(**t) for t in list_demo_template_summaries()],
+            upload_limits={
+                "max_bytes": MAX_UPLOAD_BYTES,
+                "max_mb": MAX_UPLOAD_BYTES // (1024 * 1024),
+                "allowed_formats": list(ALLOWED_IMAGE_FORMATS),
+                "min_width": MIN_IMAGE_WIDTH,
+                "min_height": MIN_IMAGE_HEIGHT,
+                "max_width": MAX_IMAGE_WIDTH,
+                "max_height": MAX_IMAGE_HEIGHT,
+                "max_items_per_user": MAX_WARDROBE_ITEMS_PER_USER,
+            },
+            auth_policy={
+                "min_password_length": settings.min_password_length,
+                "max_password_length": settings.max_password_length,
+                "demo_ttl_hours": settings.demo_ttl_hours,
+                "email_recovery_available": False,
+                "email_recovery_note": (
+                    "Self-service email password recovery is planned for a later release. "
+                    "For local demos, an administrator can reset passwords via the backend CLI."
+                ),
+            },
+        )
+
+    @app.get("/api/demo/templates", response_model=list[DemoTemplateSummary])
+    def list_demo_templates() -> list[DemoTemplateSummary]:
+        return [DemoTemplateSummary(**t) for t in list_demo_template_summaries()]
+
+    # ------------------------------------------------------------------
+    # Authentication & Temporary Isolated Demo Entry
+    # ------------------------------------------------------------------
+    @app.post("/api/auth/register", response_model=AuthSessionResponse, status_code=201)
+    def register(payload: RegisterRequest, request: Request, response: Response) -> AuthSessionResponse:
+        _check_origin_header(request)
+        clean_name = payload.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Please enter your name.")
+
+        try:
+            email_norm, email_display = normalize_email(payload.email)
+            validate_password_policy(payload.password, settings)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        pw_hash = hash_password(payload.password)
+        user_id = f"usr_{uuid4().hex[:14]}"
+        try:
+            user = db.create_user(
+                user_id=user_id,
+                name=clean_name,
+                email_normalized=email_norm,
+                email_display=email_display,
+                password_hash=pw_hash,
+                role="user",  # Registration ALWAYS creates a normal user account
+                account_kind="registered",
+            )
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="An account with this email address already exists. Try signing in instead.",
+            ) from exc
+
+        db.update_last_login(user["id"])
+        return _issue_session(
+            request,
+            response,
+            user,
+            session_kind="user",
+            ttl_hours=settings.session_ttl_hours,
+        )
+
+    @app.post("/api/auth/login", response_model=AuthSessionResponse)
+    def login(payload: LoginRequest, request: Request, response: Response) -> AuthSessionResponse:
+        _check_origin_header(request)
+        ip = _client_ip(request)
+        try:
+            email_norm, _ = normalize_email(payload.email)
+        except ValueError:
+            email_norm = (payload.email or "").strip().lower() or "invalid"
+
+        rate_key = f"{ip}:{email_norm}"
+        key_fails, ip_fails = db.count_recent_failed_logins(
+            rate_key=rate_key,
+            ip_address=ip,
+            window_seconds=settings.login_rate_limit_window_seconds,
+        )
+        if key_fails >= settings.login_rate_limit_max or ip_fails >= settings.login_rate_limit_ip_max:
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "Too many failed sign-in attempts. Please wait a few minutes before trying again."
+                ),
+                headers={"Retry-After": str(settings.login_rate_limit_window_seconds)},
+            )
+
+        user = db.get_user_by_email(email_norm)
+        generic_error = "Invalid email or password."
+
+        if user is None or user["account_kind"] != "registered":
+            db.record_login_attempt(rate_key=rate_key, ip_address=ip, succeeded=False)
+            raise HTTPException(status_code=401, detail=generic_error)
+
+        valid_pw, needs_rehash = verify_password(user["password_hash"], payload.password)
+        if not valid_pw:
+            db.record_login_attempt(rate_key=rate_key, ip_address=ip, succeeded=False)
+            raise HTTPException(status_code=401, detail=generic_error)
+
+        if user["status"] != "active":
+            db.record_login_attempt(rate_key=rate_key, ip_address=ip, succeeded=False)
+            raise HTTPException(
+                status_code=403,
+                detail="This account has been disabled by an administrator.",
+                headers={"X-Auth-Code": "account_disabled"},
+            )
+
+        if needs_rehash:
+            db.update_user_password(user["id"], hash_password(payload.password))
+
+        db.record_login_attempt(rate_key=rate_key, ip_address=ip, succeeded=True)
+        db.update_last_login(user["id"])
+        return _issue_session(
+            request,
+            response,
+            user,
+            session_kind="user",
+            ttl_hours=settings.session_ttl_hours,
+        )
+
+    @app.get("/api/auth/me", response_model=AuthSessionResponse)
+    def get_me(auth: AuthContext = Depends(require_auth)) -> AuthSessionResponse:
+        return AuthSessionResponse(
+            user=_public_user(auth.user),
+            csrf_token=auth.session["csrf_token"],
+            session_expires_at=auth.session["expires_at"],
+        )
+
+    @app.post("/api/auth/logout")
+    def logout(response: Response, auth: AuthContext = Depends(require_auth)) -> dict[str, bool]:
+        db.revoke_session(auth.session["id"], reason="logout")
+        _clear_session_cookie(response)
+        return {"signed_out": True}
+
+    @app.post("/api/demo/start", response_model=AuthSessionResponse, status_code=201)
+    def start_demo_session(
+        payload: DemoStartRequest, request: Request, response: Response
+    ) -> AuthSessionResponse:
+        _check_origin_header(request)
+        if payload.template_id not in DEMO_TEMPLATE_BY_ID:
+            raise HTTPException(status_code=400, detail="Choose Nadia, Tariq, or Layla to start a demo.")
+
+        # Prune any expired demo sessions lazily
+        cleanup_expired_demo_sessions(db, storage)
+
+        demo_user = create_isolated_demo_user(
+            db,
+            storage,
+            adapter,
+            template_id=payload.template_id,
+            ttl_hours=settings.demo_ttl_hours,
+        )
+        return _issue_session(
+            request,
+            response,
+            demo_user,
+            session_kind="demo",
+            ttl_hours=settings.demo_ttl_hours,
+        )
+
+    @app.post("/api/demo/switch", response_model=UserPublic)
+    def switch_demo_template(
+        payload: DemoStartRequest, auth: AuthContext = Depends(require_auth)
+    ) -> UserPublic:
+        if auth.user["account_kind"] != "demo":
+            raise HTTPException(
+                status_code=403,
+                detail="Switching demo templates is only available inside a temporary demo session.",
+            )
+        if payload.template_id not in DEMO_TEMPLATE_BY_ID:
+            raise HTTPException(status_code=400, detail="Unsupported demo template.")
+        updated = reset_or_switch_demo_user(
+            db,
+            storage,
+            adapter,
+            demo_user_id=auth.user["id"],
+            template_id=payload.template_id,
+        )
+        return _public_user(updated)
+
+    @app.post("/api/demo/reset", response_model=UserPublic)
+    def reset_my_demo_session(auth: AuthContext = Depends(require_auth)) -> UserPublic:
+        if auth.user["account_kind"] != "demo":
+            raise HTTPException(
+                status_code=403,
+                detail="Reset demo is restricted to temporary demo sessions and cannot erase registered accounts.",
+            )
+        template_id = auth.user.get("demo_template_id") or "nadia_capsule"
+        updated = reset_or_switch_demo_user(
+            db,
+            storage,
+            adapter,
+            demo_user_id=auth.user["id"],
+            template_id=template_id,
+        )
+        return _public_user(updated)
+
+    # ------------------------------------------------------------------
+    # Account Profile, Preferences, Change Password, Account Deletion
+    # ------------------------------------------------------------------
+    @app.patch("/api/account", response_model=UserPublic)
+    def update_account(
+        payload: AccountUpdateRequest, auth: AuthContext = Depends(require_auth)
+    ) -> UserPublic:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Display name cannot be blank.")
+        if payload.default_occasion is not None and payload.default_occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail="Unsupported default occasion.")
+        if payload.preferred_occasions is not None:
+            bad_occ = [o for o in payload.preferred_occasions if o not in VALID_OCCASION_IDS]
+            if bad_occ:
+                raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occ}")
+        if payload.style_preferences is not None:
+            bad_tags = [t for t in payload.style_preferences if t not in STYLE_TAG_OPTIONS]
+            if bad_tags:
+                raise HTTPException(status_code=400, detail=f"Unsupported style preference(s): {bad_tags}")
+
+        updated = db.update_user_profile(
+            auth.user["id"],
+            name=clean_name,
+            default_occasion=payload.default_occasion,
+            preferred_occasions=payload.preferred_occasions,
+            style_preferences=payload.style_preferences,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        return _public_user(updated)
+
+    @app.post("/api/account/change-password")
+    def change_password(
+        payload: ChangePasswordRequest, auth: AuthContext = Depends(require_auth)
+    ) -> dict[str, Any]:
+        if auth.user["account_kind"] != "registered":
+            raise HTTPException(status_code=400, detail="Password changes are only available for registered accounts.")
+
+        valid_current, _ = verify_password(auth.user["password_hash"], payload.current_password)
+        if not valid_current:
+            raise HTTPException(status_code=400, detail="Current password is incorrect.")
+
+        try:
+            validate_password_policy(payload.new_password, settings)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if payload.new_password == payload.current_password:
+            raise HTTPException(status_code=400, detail="New password must be different from your current password.")
+
+        db.update_user_password(auth.user["id"], hash_password(payload.new_password))
+        revoked_count = db.revoke_other_sessions(
+            auth.user["id"],
+            keep_session_id=auth.session["id"],
+            reason="password_changed",
+        )
+        return {
+            "password_changed": True,
+            "other_sessions_revoked": revoked_count,
+        }
+
+    @app.post("/api/account/delete")
+    def delete_account(
+        payload: DeleteAccountRequest,
+        response: Response,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        if auth.user["account_kind"] != "registered":
+            raise HTTPException(status_code=400, detail="Only registered accounts can be deleted here.")
+
+        if payload.confirmation_text.strip().upper() != "DELETE":
+            raise HTTPException(
+                status_code=400,
+                detail="Please type DELETE to confirm permanent account deletion.",
+            )
+
+        valid_pw, _ = verify_password(auth.user["password_hash"], payload.password)
+        if not valid_pw:
+            raise HTTPException(status_code=400, detail="Password verification failed.")
+
+        if auth.user["role"] == "admin" and db.count_active_admins() <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete the last active administrator account.",
+            )
+
+        try:
+            keys = db.delete_user_and_collect_storage_keys(auth.user["id"])
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "This administrator account is referenced by admin audit log entries and cannot be "
+                    "deleted. Disable the account from another administrator account instead."
+                ),
+            ) from exc
+        removed_files = sum(1 for k in keys if storage.delete(k))
+        _clear_session_cookie(response)
+        return {"deleted": True, "removed_photos": removed_files}
+
+    # ------------------------------------------------------------------
+    # Authorized Private Media Serving
+    # ------------------------------------------------------------------
+    @app.get("/api/media/{item_id}")
+    def get_private_media(item_id: str, auth: AuthContext = Depends(require_auth)) -> Response:
+        item = db.get_item_any_owner(item_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Photo not found.")
+
+        is_owner = item["user_id"] == auth.user["id"]
+        is_admin = auth.user["role"] == "admin" and auth.user["account_kind"] == "registered"
+        if not (is_owner or is_admin):
+            raise HTTPException(status_code=404, detail="Photo not found.")
+
+        try:
+            data = storage.read_bytes(item["storage_key"])
+        except (FileNotFoundError, StorageError) as exc:
+            raise HTTPException(status_code=404, detail="Stored garment photo could not be found.") from exc
+
+        return Response(
+            content=data,
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # Private Wardrobe CRUD & Photo Inspection
+    # ------------------------------------------------------------------
+    def _enforce_garment_check(image: Any, *, with_embedding: bool = False):
+        try:
+            if with_embedding:
+                detection, embedding, clip_version = adapter.detect_garment_and_embed(image)
+            else:
+                detection = adapter.detect_garment(image)
+                embedding, clip_version = None, None
+        except RuntimeError as exc:
+            logger.exception("Garment presence detector failed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Garment verification model is currently unavailable. Please try again shortly.",
+            ) from exc
+
+        if detection.decision == "rejected":
+            raise HTTPException(
+                status_code=422,
+                detail=detection.message or "No garment detected. Upload a clear photo of one clothing item.",
+            )
+        if detection.decision == "uncertain":
+            raise HTTPException(
+                status_code=422,
+                detail=detection.message
+                or "We could not clearly confirm a single garment in this photo. Please upload a clearer photo of one clothing item.",
+            )
+        if with_embedding:
+            return detection, embedding, clip_version
+        return detection
+
+    @app.post("/api/uploads/inspect", response_model=PhotoInspectionResponse)
+    async def inspect_photo(
+        file: UploadFile = File(...),
+        _auth: AuthContext = Depends(require_auth),
+    ) -> PhotoInspectionResponse:
+        raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+        try:
+            validated = validate_and_decode_photo(raw_bytes)
+        except PhotoValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        detection = _enforce_garment_check(validated.image)
+
+        try:
+            color_info = adapter.extract_color_features(validated.image)
+            suggestion = adapter.suggest_category(validated.image, item_id=f"inspect_{uuid4().hex[:10]}")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        return PhotoInspectionResponse(
+            valid=True,
+            width=validated.width,
+            height=validated.height,
+            format=validated.original_format,
+            size_bytes=validated.size_bytes,
+            dominant_color_name=color_info["dominant_color_name"],
+            dominant_color_hex=color_info["dominant_color_hex"],
+            color_palette=color_info["color_palette"],
+            color_extractor_version=color_info["color_extractor_version"],
+            garment_check_status=detection.decision,
+            garment_confidence=detection.garment_confidence,
+            garment_detector_model=detection.model_id,
+            suggested_category=suggestion["suggested_category"],
+            prediction_confidence=suggestion["prediction_confidence"],
+            category_suggestion_source=suggestion["category_suggestion_source"],
+            requires_manual_confirmation=True,
+        )
+
+    @app.get("/api/wardrobe/items", response_model=list[GarmentItem])
+    def list_my_wardrobe(
+        category: str | None = Query(default=None),
+        color: str | None = Query(default=None),
+        style: str | None = Query(default=None),
+        q: str | None = Query(default=None),
+        sort: str = Query(default="newest"),
+        auth: AuthContext = Depends(require_auth),
+    ) -> list[GarmentItem]:
+        if category and category not in VALID_CATEGORY_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported category filter '{category}'.")
+        if sort not in {"newest", "oldest", "name"}:
+            raise HTTPException(status_code=400, detail="Sort must be newest, oldest, or name.")
+        items = db.list_items(
+            auth.user["id"],
+            category=category or None,
+            color=color or None,
+            style=style or None,
+            q=q or None,
+            sort=sort,
+        )
+        return [GarmentItem(**item) for item in items]
+
+    @app.post("/api/wardrobe/items", response_model=GarmentItem, status_code=201)
+    async def upload_my_wardrobe_item(
+        file: UploadFile = File(...),
+        name: str = Form(...),
+        category: str = Form(...),
+        style_tags: str = Form(default=""),
+        auth: AuthContext = Depends(require_auth),
+    ) -> GarmentItem:
+        clean_name = name.strip()
+        if not clean_name or len(clean_name) > 80:
+            raise HTTPException(
+                status_code=400,
+                detail="Please provide an item name between 1 and 80 characters.",
+            )
+        clean_category = category.strip()
+        if clean_category not in VALID_CATEGORY_IDS:
+            raise HTTPException(
+                status_code=400,
+                detail="Please confirm a valid wardrobe Category before saving.",
+            )
+        if db.count_items(auth.user["id"]) >= MAX_WARDROBE_ITEMS_PER_USER:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Wardrobe limit of {MAX_WARDROBE_ITEMS_PER_USER} items reached.",
+            )
+
+        raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+        try:
+            validated = validate_and_decode_photo(raw_bytes)
+        except PhotoValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        # Enforce the exact same garment check on final save so skipping preview cannot bypass it,
+        # and capture the verified 512-d L2-normalized CLIP embedding in the same forward pass.
+        _detection, clip_embedding, clip_model_version = _enforce_garment_check(
+            validated.image, with_embedding=True
+        )
+
+        try:
+            color_info = adapter.extract_color_features(validated.image)
+            item_id = f"item_{uuid4().hex[:12]}"
+            suggestion = adapter.suggest_category(validated.image, item_id=item_id)
+            jpeg_bytes, saved_w, saved_h = encode_garment_jpeg(validated.image)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        namespace = "demos" if auth.user["account_kind"] == "demo" else "users"
+        storage_key = storage.generate_key(namespace, auth.user["id"], "jpg")
+        try:
+            storage.put_bytes(storage_key, jpeg_bytes, content_type="image/jpeg")
+        except StorageError as exc:
+            raise HTTPException(status_code=500, detail="Could not store the uploaded garment photo.") from exc
+
+        now = utc_now_iso()
+        category_source = (
+            "checkpoint_confirmed"
+            if suggestion["suggested_category"] == clean_category
+            else "manual_confirmed"
+        )
+        try:
+            saved = db.insert_item(
+                {
+                    "id": item_id,
+                    "user_id": auth.user["id"],
+                    "name": clean_name,
+                    "category": clean_category,
+                    "style_tags": _parse_style_tags(style_tags),
+                    "storage_key": storage_key,
+                    "storage_backend": storage.backend_name,
+                    "dominant_color_name": color_info["dominant_color_name"],
+                    "dominant_color_hex": color_info["dominant_color_hex"],
+                    "color_palette": color_info["color_palette"],
+                    "color_extractor_version": color_info["color_extractor_version"],
+                    "category_source": category_source,
+                    "predicted_category": suggestion["suggested_category"],
+                    "prediction_confidence": suggestion["prediction_confidence"],
+                    "clip_embedding": clip_embedding,
+                    "clip_model_version": clip_model_version,
+                    "width": saved_w,
+                    "height": saved_h,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
+        except Exception as exc:
+            # Roll back file write so interrupted DB writes never leave orphan files or broken rows
+            storage.delete(storage_key)
+            raise HTTPException(status_code=500, detail="Could not save garment record.") from exc
+
+        return GarmentItem(**saved)
+
+    @app.patch("/api/wardrobe/items/{item_id}", response_model=GarmentItem)
+    def update_my_wardrobe_item(
+        item_id: str,
+        payload: GarmentUpdateRequest,
+        auth: AuthContext = Depends(require_auth),
+    ) -> GarmentItem:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Item name cannot be blank.")
+        if payload.category is not None and payload.category not in VALID_CATEGORY_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported category '{payload.category}'.")
+        if payload.style_tags is not None:
+            invalid_tags = [t for t in payload.style_tags if t not in STYLE_TAG_OPTIONS]
+            if invalid_tags:
+                raise HTTPException(status_code=400, detail=f"Unsupported style tag(s): {invalid_tags}")
+
+        updated = db.update_item(
+            auth.user["id"],
+            item_id,
+            name=clean_name,
+            category=payload.category,
+            style_tags=payload.style_tags,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Garment not found.")
+        return GarmentItem(**updated)
+
+    @app.delete("/api/wardrobe/items/{item_id}")
+    def delete_my_wardrobe_item(
+        item_id: str, auth: AuthContext = Depends(require_auth)
+    ) -> dict[str, Any]:
+        deleted = db.delete_item(auth.user["id"], item_id)
+        if deleted is None:
+            raise HTTPException(status_code=404, detail="Garment not found.")
+        storage.delete(deleted["storage_key"])
+        return {"deleted": True, "item_id": item_id}
+
+    # ------------------------------------------------------------------
+    # Recommendations, Feedback & Saved Outfits
+    # ------------------------------------------------------------------
+    @app.get("/api/recommendations", response_model=RecommendationResponse)
+    def get_my_recommendations(
+        occasion: str | None = Query(default=None),
+        limit: int = Query(default=12, ge=1, le=30),
+        auth: AuthContext = Depends(require_auth),
+    ) -> RecommendationResponse:
+        selected_occasion = occasion or auth.user["default_occasion"]
+        if selected_occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+
+        items = db.list_items(auth.user["id"])
+        events = db.list_feedback_events(auth.user["id"])
+        saved_map = db.get_saved_outfit_map(auth.user["id"])
+        try:
+            return adapter.recommend(
+                user_id=auth.user["id"],
+                items=items,
+                occasion=selected_occasion,
+                feedback_events=events,
+                saved_outfit_map=saved_map,
+                limit=limit,
+            )
+        except Exception as exc:
+            logger.exception("WARDIQ recommendation pipeline error: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "Recommendations are temporarily unavailable because a WARDIQ scoring dependency "
+                    "encountered an error. Your wardrobe and photos remain safely saved."
+                ),
+            ) from exc
+
+    @app.post("/api/feedback", response_model=FeedbackResponse)
+    def submit_my_feedback(
+        payload: FeedbackRequest, auth: AuthContext = Depends(require_auth)
+    ) -> FeedbackResponse:
+        clean_outfit_id = payload.outfit_id.strip()
+        if not clean_outfit_id:
+            raise HTTPException(status_code=400, detail="Outfit ID cannot be blank.")
+        event_id = f"fb_{uuid4().hex[:14]}"
+        now = utc_now_iso()
+        saved = db.record_feedback(
+            event_id=event_id,
+            user_id=auth.user["id"],
+            target_type="outfit",
+            target_id=clean_outfit_id,
+            action=payload.action,
+            occurred_at=now,
+            source="explicit_user",
+        )
+        return FeedbackResponse(
+            event_id=saved["event_id"],
+            user_id=saved["user_id"],
+            outfit_id=saved["target_id"],
+            action=saved["action"],
+            occurred_at=saved["occurred_at"],
+        )
+
+    @app.get("/api/saved-outfits", response_model=list[SavedOutfitRecord])
+    def list_my_saved_outfits(auth: AuthContext = Depends(require_auth)) -> list[SavedOutfitRecord]:
+        return [SavedOutfitRecord(**row) for row in db.list_saved_outfits(auth.user["id"])]
+
+    @app.post("/api/saved-outfits", response_model=SavedOutfitRecord, status_code=201)
+    def save_my_outfit(
+        payload: SaveOutfitRequest, auth: AuthContext = Depends(require_auth)
+    ) -> SavedOutfitRecord:
+        if payload.occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail="Unsupported occasion.")
+
+        items = db.list_items(auth.user["id"])
+        events = db.list_feedback_events(auth.user["id"])
+        recs = adapter.recommend(
+            user_id=auth.user["id"],
+            items=items,
+            occasion=payload.occasion,
+            feedback_events=events,
+            limit=250,
+        )
+        matched = next((o for o in recs.outfits if o.outfit_id == payload.outfit_id), None)
+        if matched is None:
+            raise HTTPException(
+                status_code=404,
+                detail="This outfit is no longer valid for your current wardrobe.",
+            )
+
+        default_name = f"{recs.occasion_label} Look · {' + '.join(p.name.split()[0] for p in matched.pieces[:2])}"
+        saved = db.save_outfit(
+            user_id=auth.user["id"],
+            outfit_id=matched.outfit_id,
+            name=(payload.name or "").strip() or default_name,
+            occasion=payload.occasion,
+            template_id=matched.template_id,
+            notes=payload.notes,
+            pieces=[p.model_dump() for p in matched.pieces],
+            score_snapshot=matched.scores.model_dump(),
+        )
+        return SavedOutfitRecord(**saved)
+
+    @app.patch("/api/saved-outfits/{saved_id}", response_model=SavedOutfitRecord)
+    def update_my_saved_outfit(
+        saved_id: str,
+        payload: SavedOutfitUpdateRequest,
+        auth: AuthContext = Depends(require_auth),
+    ) -> SavedOutfitRecord:
+        clean_name: str | None = None
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            if not clean_name:
+                raise HTTPException(status_code=400, detail="Saved outfit title cannot be blank.")
+        updated = db.update_saved_outfit(
+            auth.user["id"],
+            saved_id,
+            name=clean_name,
+            notes=payload.notes,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Saved outfit not found.")
+        return SavedOutfitRecord(**updated)
+
+    @app.delete("/api/saved-outfits/{saved_id}")
+    def delete_my_saved_outfit(
+        saved_id: str, auth: AuthContext = Depends(require_auth)
+    ) -> dict[str, Any]:
+        deleted = db.delete_saved_outfit(auth.user["id"], saved_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Saved outfit not found.")
+        return {"deleted": True, "id": saved_id}
+
+    # ------------------------------------------------------------------
+    # Project / Pipeline Status
+    # ------------------------------------------------------------------
+    @app.get("/api/status", response_model=ProjectStatusResponse)
+    def get_project_status(_auth: AuthContext = Depends(require_auth)) -> ProjectStatusResponse:
+        return adapter.get_project_status(
+            counts=db.summary_counts(),
+            storage_backend=storage.backend_name,
+            schema_version=db.schema_version,
+        )
+
+    # ------------------------------------------------------------------
+    # Admin Dashboard APIs (Strictly Admin-Only, Read-Only Wardrobe Access)
+    # ------------------------------------------------------------------
+    @app.get("/api/admin/users", response_model=list[AdminUserSummary])
+    def admin_list_users(
+        q: str | None = Query(default=None),
+        status: str | None = Query(default="all"),
+        kind: str | None = Query(default="registered"),
+        _admin: AuthContext = Depends(require_admin),
+    ) -> list[AdminUserSummary]:
+        if status not in {"all", "active", "disabled"}:
+            raise HTTPException(status_code=400, detail="Unsupported status filter.")
+        if kind not in {"registered", "demo", "legacy_archive", "all"}:
+            raise HTTPException(status_code=400, detail="Unsupported account kind filter.")
+        rows = db.list_users_for_admin(search=q, status=status, account_kind=kind)
+        return [_admin_user_summary(r) for r in rows]
+
+    @app.get("/api/admin/users/{target_user_id}", response_model=AdminUserDetailResponse)
+    def admin_get_user_detail(
+        target_user_id: str, _admin: AuthContext = Depends(require_admin)
+    ) -> AdminUserDetailResponse:
+        target = db.get_user_by_id(target_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+
+        wardrobe_items = [GarmentItem(**item) for item in db.list_items(target_user_id)]
+        saved_outfits = [SavedOutfitRecord(**so) for so in db.list_saved_outfits(target_user_id)]
+        feedback_events = [FeedbackHistoryItem(**ev) for ev in db.list_feedback_events(target_user_id)]
+        audit_events = [AdminAuditEventRecord(**a) for a in db.list_audit_events(target_user_id=target_user_id)]
+
+        return AdminUserDetailResponse(
+            user=_admin_user_summary(target),
+            preferences={
+                "default_occasion": target["default_occasion"],
+                "preferred_occasions": target["preferred_occasions"],
+                "style_preferences": target["style_preferences"],
+            },
+            wardrobe_items=wardrobe_items,
+            saved_outfits=saved_outfits,
+            feedback_events=feedback_events,
+            audit_events=audit_events,
+        )
+
+    @app.post("/api/admin/users/{target_user_id}/disable", response_model=AdminUserSummary)
+    def admin_disable_user(
+        target_user_id: str,
+        payload: AdminDisableAccountRequest,
+        admin: AuthContext = Depends(require_admin),
+    ) -> AdminUserSummary:
+        target = db.get_user_by_id(target_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        if target["status"] == "disabled":
+            raise HTTPException(status_code=400, detail="This account is already disabled.")
+
+        if target["role"] == "admin" and target["account_kind"] == "registered":
+            if db.count_active_admins() <= 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Cannot disable the last active administrator account.",
+                )
+
+        reason = payload.reason.strip()
+        if len(reason) < 3:
+            raise HTTPException(status_code=400, detail="Please enter a reason for disabling this account.")
+
+        updated = db.disable_user_account(
+            admin_user_id=admin.user["id"],
+            target_user_id=target_user_id,
+            reason=reason,
+        )
+        return _admin_user_summary(updated)
+
+    @app.post("/api/admin/users/{target_user_id}/reactivate", response_model=AdminUserSummary)
+    def admin_reactivate_user(
+        target_user_id: str,
+        payload: AdminReactivateAccountRequest,
+        admin: AuthContext = Depends(require_admin),
+    ) -> AdminUserSummary:
+        target = db.get_user_by_id(target_user_id)
+        if target is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        if target["account_kind"] == "legacy_archive":
+            raise HTTPException(
+                status_code=400,
+                detail="Archived v1 profiles are read-only snapshots and cannot be reactivated for login.",
+            )
+        if target["status"] == "active":
+            raise HTTPException(status_code=400, detail="This account is already active.")
+
+        updated = db.reactivate_user_account(
+            admin_user_id=admin.user["id"],
+            target_user_id=target_user_id,
+            reason=payload.reason.strip() or "Reactivated by administrator",
+        )
+        return _admin_user_summary(updated)
+
+    @app.get("/api/admin/audit", response_model=list[AdminAuditEventRecord])
+    def admin_list_audit(
+        limit: int = Query(default=100, ge=1, le=500),
+        _admin: AuthContext = Depends(require_admin),
+    ) -> list[AdminAuditEventRecord]:
+        return [AdminAuditEventRecord(**a) for a in db.list_audit_events(limit=limit)]
+
+    @app.get("/api/admin/status", response_model=ProjectStatusResponse)
+    def admin_project_status(_admin: AuthContext = Depends(require_admin)) -> ProjectStatusResponse:
+        return adapter.get_project_status(
+            counts=db.summary_counts(),
+            storage_backend=storage.backend_name,
+            schema_version=db.schema_version,
+        )
+
+    # ------------------------------------------------------------------
+    # Optional Single-Address Production SPA Serving (Docker / Single-Host)
+    # ------------------------------------------------------------------
+    import os
+
+    frontend_dist_raw = os.environ.get("WARDIQ_STUDIO_FRONTEND_DIST", "").strip()
+    if frontend_dist_raw:
+        dist_dir = Path(frontend_dist_raw).expanduser().resolve()
+        index_html = dist_dir / "index.html"
+        assets_dir = dist_dir / "assets"
+        if index_html.is_file():
+            if assets_dir.is_dir():
+                app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+            @app.get("/{full_path:path}", include_in_schema=False)
+            def serve_spa(full_path: str) -> Response:
+                if full_path.startswith("api/") or full_path == "api":
+                    raise HTTPException(status_code=404, detail="API endpoint not found.")
+                candidate = (dist_dir / full_path).resolve()
+                try:
+                    candidate.relative_to(dist_dir)
+                except ValueError as exc:
+                    raise HTTPException(status_code=404, detail="Not found.") from exc
+                if full_path and candidate.is_file():
+                    return FileResponse(candidate)
+                return FileResponse(index_html)
+
+    return app
+
+
+app = create_app()

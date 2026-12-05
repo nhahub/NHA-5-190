@@ -1,0 +1,522 @@
+import { useEffect, useMemo, useState } from "react";
+import { Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { api } from "../api";
+import type { CategoryMeta, GarmentItem } from "../types";
+
+interface WardrobeViewProps {
+  ownerName: string;
+  items: GarmentItem[];
+  categories: CategoryMeta[];
+  styleTags: string[];
+  loading: boolean;
+  error: string | null;
+  onOpenUpload: (hintCategory?: string) => void;
+  onChanged: (toastMessage: string) => void;
+  onRetry?: () => void;
+}
+
+export function WardrobeView({
+  ownerName,
+  items,
+  categories,
+  styleTags,
+  loading,
+  error,
+  onOpenUpload,
+  onChanged,
+  onRetry,
+}: WardrobeViewProps) {
+  // Active filters and sort state stay preserved across edits and wardrobe refreshes
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [selectedColor, setSelectedColor] = useState<string>("all");
+  const [selectedStyle, setSelectedStyle] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name">("newest");
+
+  const [editingItem, setEditingItem] = useState<GarmentItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editTags, setEditTags] = useState<string[]>([]);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingEdit) setEditingItem(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editingItem, savingEdit]);
+
+  const categoryLabels = useMemo(
+    () => Object.fromEntries(categories.map((c) => [c.id, c.label])),
+    [categories]
+  );
+
+  const countsByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of items) {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    }
+    return counts;
+  }, [items]);
+
+  const availableColors = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      if (item.dominant_color_name) set.add(item.dominant_color_name);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
+  const availableStyles = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      for (const tag of item.style_tags) set.add(tag);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [items]);
+
+  const presentCategories = useMemo(
+    () => categories.filter((c) => (countsByCategory[c.id] || 0) > 0),
+    [categories, countsByCategory]
+  );
+
+  const hasActiveFilters =
+    selectedCategory !== "all" ||
+    selectedColor !== "all" ||
+    selectedStyle !== "all" ||
+    searchQuery.trim() !== "" ||
+    sortBy !== "newest";
+
+  const clearFilters = () => {
+    setSelectedCategory("all");
+    setSelectedColor("all");
+    setSelectedStyle("all");
+    setSearchQuery("");
+    setSortBy("newest");
+  };
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const matched = items.filter((item) => {
+      if (selectedCategory !== "all" && item.category !== selectedCategory) return false;
+      if (selectedColor !== "all" && item.dominant_color_name !== selectedColor) return false;
+      if (selectedStyle !== "all" && !item.style_tags.includes(selectedStyle)) return false;
+      if (q && !item.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const sorted = [...matched];
+    if (sortBy === "oldest") {
+      sorted.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    } else if (sortBy === "name") {
+      sorted.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    } else {
+      sorted.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
+    }
+    return sorted;
+  }, [items, selectedCategory, selectedColor, selectedStyle, searchQuery, sortBy]);
+
+  const startEdit = (item: GarmentItem) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditCategory(item.category);
+    setEditTags(item.style_tags);
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingItem) return;
+    if (!editName.trim()) {
+      setEditError("Item name cannot be blank.");
+      return;
+    }
+    setSavingEdit(true);
+    setEditError(null);
+    try {
+      await api.updateItem(editingItem.id, {
+        name: editName.trim(),
+        category: editCategory,
+        style_tags: editTags,
+      });
+      setEditingItem(null);
+      onChanged(`Updated "${editName.trim()}" (active filters preserved)`);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Could not update item.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async (item: GarmentItem) => {
+    setDeletingId(item.id);
+    setActionError(null);
+    try {
+      await api.deleteItem(item.id);
+      setConfirmDeleteId(null);
+      onChanged(`Removed "${item.name}" from your wardrobe`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not delete item.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  return (
+    <section aria-label="Private wardrobe catalog">
+      <div className="section-header">
+        <div>
+          <h1 className="editorial-title">{ownerName}&apos;s Wardrobe</h1>
+          <p className="section-subtitle">
+            Private garment catalog with WARDIQ taxonomy categories, CIE LAB color palettes, search, filters, and sorting.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={() => onOpenUpload()}>
+          <Plus size={16} />
+          Add garment photo
+        </button>
+      </div>
+
+      {(error || actionError) && (
+        <div
+          className="alert-error"
+          role="alert"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+        >
+          <span>{actionError ?? error}</span>
+          {onRetry && error && (
+            <button type="button" className="btn btn-sm" onClick={onRetry} disabled={loading}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Search, Color, Style, Sort & Clear Filters Toolbar */}
+      <div className="wardrobe-toolbar" role="search" aria-label="Filter and sort wardrobe">
+        <div style={{ position: "relative" }}>
+          <Search
+            size={15}
+            style={{
+              position: "absolute",
+              left: 11,
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "var(--ink-muted)",
+              pointerEvents: "none",
+            }}
+          />
+          <input
+            type="search"
+            className="text-input"
+            style={{ paddingLeft: 34 }}
+            placeholder="Search by item name…"
+            aria-label="Search wardrobe by item name"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        <select
+          className="select-input"
+          aria-label="Filter by category"
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+        >
+          <option value="all">All categories ({items.length})</option>
+          {presentCategories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label} ({countsByCategory[c.id]})
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="select-input"
+          aria-label="Filter by color"
+          value={selectedColor}
+          onChange={(e) => setSelectedColor(e.target.value)}
+        >
+          <option value="all">All colors</option>
+          {availableColors.map((col) => (
+            <option key={col} value={col}>
+              {col}
+            </option>
+          ))}
+        </select>
+
+        {availableStyles.length > 0 ? (
+          <select
+            className="select-input"
+            aria-label="Filter by style tag"
+            value={selectedStyle}
+            onChange={(e) => setSelectedStyle(e.target.value)}
+          >
+            <option value="all">All styles</option>
+            {availableStyles.map((st) => (
+              <option key={st} value={st}>
+                {st.replace("_", " ")}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <div style={{ fontSize: 12, color: "var(--ink-muted)", padding: "0 4px" }}>No style tags yet</div>
+        )}
+
+        <select
+          className="select-input"
+          aria-label="Sort wardrobe"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "name")}
+        >
+          <option value="newest">Sort: Newest</option>
+          <option value="oldest">Sort: Oldest</option>
+          <option value="name">Sort: Name (A–Z)</option>
+        </select>
+
+        <button
+          type="button"
+          className="btn btn-sm"
+          onClick={clearFilters}
+          disabled={!hasActiveFilters}
+        >
+          <RotateCcw size={13} />
+          Clear filters
+        </button>
+      </div>
+
+      {/* Quick Category Pills */}
+      {presentCategories.length > 0 && (
+        <div className="filter-bar" role="group" aria-label="Quick category filter pills">
+          <button
+            type="button"
+            className={`filter-pill ${selectedCategory === "all" ? "active" : ""}`}
+            onClick={() => setSelectedCategory("all")}
+          >
+            All <span className="tabular">({items.length})</span>
+          </button>
+          {presentCategories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`filter-pill ${selectedCategory === cat.id ? "active" : ""}`}
+              onClick={() => setSelectedCategory(cat.id)}
+            >
+              {cat.label} <span className="tabular">({countsByCategory[cat.id]})</span>
+            </button>
+          ))}
+          <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--ink-muted)" }} className="tabular">
+            Showing {filteredItems.length} of {items.length} garments
+          </span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="state-card">Loading your wardrobe…</div>
+      ) : filteredItems.length === 0 ? (
+        <div className="state-card">
+          <h3 className="state-title">
+            {items.length === 0 ? "Your wardrobe is empty" : "No garments match these filters"}
+          </h3>
+          <p style={{ margin: "0 0 16px" }}>
+            {items.length === 0
+              ? "Upload a clothing photo to extract its CIE LAB palette and start generating outfit recommendations."
+              : "Try clearing one or more filters to view all of your garments."}
+          </p>
+          {items.length === 0 ? (
+            <button type="button" className="btn btn-primary" onClick={() => onOpenUpload()}>
+              <Plus size={16} />
+              Upload garment photo
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={clearFilters}>
+              Clear filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="wardrobe-grid">
+          {filteredItems.map((item) => (
+            <article key={item.id} className="garment-card">
+              <div className="garment-thumb-box">
+                <img src={item.photo_url} alt={item.name} className="garment-thumb" loading="lazy" />
+                <span className="garment-cat-pill">{categoryLabels[item.category] ?? item.category}</span>
+              </div>
+
+              <div className="garment-body">
+                <h3 className="garment-title">{item.name}</h3>
+
+                <div className="palette-strip">
+                  <span className="swatch-dots" aria-label="Extracted CIE LAB palette">
+                    {item.color_palette.slice(0, 5).map((sw, idx) => (
+                      <span
+                        key={idx}
+                        className="swatch-dot"
+                        style={{ backgroundColor: sw.hex }}
+                        title={`${sw.name} · L=${sw.L} a=${sw.a} b=${sw.b} (${Math.round(sw.proportion * 100)}%)`}
+                      />
+                    ))}
+                  </span>
+                  <span className="color-label-text">{item.dominant_color_name}</span>
+                </div>
+
+                {item.style_tags.length > 0 && (
+                  <div className="tag-row">
+                    {item.style_tags.map((tag) => (
+                      <span key={tag} className="mini-tag">
+                        {tag.replace("_", " ")}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="garment-actions">
+                  <button type="button" className="btn btn-sm" onClick={() => startEdit(item)}>
+                    <Pencil size={13} />
+                    Edit
+                  </button>
+
+                  {confirmDeleteId === item.id ? (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={deletingId === item.id}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDelete(item)}
+                        disabled={deletingId === item.id}
+                      >
+                        {deletingId === item.id ? "Removing…" : "Confirm"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                      aria-label={`Remove ${item.name}`}
+                    >
+                      <Trash2 size={14} />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {editingItem && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-item-title">
+          <div className="modal-card" style={{ maxWidth: 480 }}>
+            <div className="modal-header">
+              <h2 id="edit-item-title" className="modal-title">
+                Edit Garment
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditingItem(null)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="alert-error" role="alert">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit}>
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-garment-name">
+                  Item name
+                </label>
+                <input
+                  id="edit-garment-name"
+                  type="text"
+                  className="text-input"
+                  maxLength={80}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-garment-category">
+                  Category
+                </label>
+                <select
+                  id="edit-garment-category"
+                  className="select-input"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">Style tags</span>
+                <div className="tag-toggle-grid">
+                  {styleTags.map((tag) => {
+                    const selected = editTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        className={`tag-toggle ${selected ? "selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setEditTags((prev) =>
+                            prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                          )
+                        }
+                      >
+                        {tag.replace("_", " ")}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setEditingItem(null)}
+                  disabled={savingEdit}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingEdit}>
+                  {savingEdit ? "Saving…" : "Save changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
