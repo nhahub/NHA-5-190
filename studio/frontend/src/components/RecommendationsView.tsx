@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -7,19 +7,30 @@ import {
   BookmarkCheck,
   ChevronDown,
   ChevronUp,
+  GitCompare,
   Minus,
   Plus,
+  Repeat,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import type { CategoryMeta, OccasionMeta, RankedOutfitResponse, RecommendationResponse } from "../types";
+import type {
+  CategoryMeta,
+  OccasionMeta,
+  RankedOutfitResponse,
+  RecommendationResponse,
+  RecommendationViewMode,
+} from "../types";
+import { OutfitCompareModal } from "./OutfitCompareModal";
 
 export interface RankMovementSummary {
   triggeredOutfitId: string;
   action: "like" | "dislike" | "clear";
   previousRanks: Record<string, number>;
   headline: string;
+  occasion?: string;
+  viewMode?: RecommendationViewMode;
 }
 
 interface RecommendationsViewProps {
@@ -30,10 +41,12 @@ interface RecommendationsViewProps {
   data: RecommendationResponse | null;
   loading: boolean;
   error: string | null;
+  viewMode: RecommendationViewMode;
   submittingOutfitId: string | null;
   savingOutfitId: string | null;
   movement: RankMovementSummary | null;
   onChangeOccasion: (occasion: string) => void;
+  onChangeViewMode: (mode: RecommendationViewMode) => void;
   onFeedback: (outfitId: string, action: "like" | "dislike" | "clear") => void;
   onToggleSaveOutfit: (outfit: RankedOutfitResponse) => void;
   onOpenUpload: (hintCategory?: string | null) => void;
@@ -52,50 +65,104 @@ export function RecommendationsView({
   data,
   loading,
   error,
+  viewMode,
   submittingOutfitId,
   savingOutfitId,
   movement,
   onChangeOccasion,
+  onChangeViewMode,
   onFeedback,
   onToggleSaveOutfit,
   onOpenUpload,
   onRetry,
 }: RecommendationsViewProps) {
   const [expandedPairs, setExpandedPairs] = useState<Record<string, boolean>>({});
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
   const categoryLabels = Object.fromEntries(categories.map((c) => [c.id, c.label]));
+
+  useEffect(() => {
+    if (!data) {
+      setCompareIds([]);
+      setCompareOpen(false);
+      return;
+    }
+    const validIds = new Set(data.outfits.map((o) => o.outfit_id));
+    setCompareIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [data]);
 
   const togglePairs = (outfitId: string) => {
     setExpandedPairs((prev) => ({ ...prev, [outfitId]: !prev[outfitId] }));
   };
 
+  const toggleCompare = (outfitId: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(outfitId)) return prev.filter((id) => id !== outfitId);
+      if (prev.length >= 2) return [prev[1], outfitId];
+      return [...prev, outfitId];
+    });
+  };
+
+  const compareOutfits = compareIds
+    .map((id) => data?.outfits.find((o) => o.outfit_id === id) ?? null)
+    .filter((o): o is RankedOutfitResponse => o !== null);
+
+  const activeMovement =
+    movement &&
+    (!movement.occasion || movement.occasion === occasion) &&
+    (!movement.viewMode || movement.viewMode === viewMode)
+      ? movement
+      : null;
+
   return (
-    <section aria-label="Outfit recommendations and wardrobe gap">
+    <section aria-label="Outfit recommendations and wardrobe gap" aria-busy={loading}>
       <div className="section-header">
         <div>
           <h1 className="editorial-title">Ranked Outfits for {ownerName}</h1>
           <p className="section-subtitle">
-            Compare compatibility, occasion context, and explicit preferences. Save favorites or like/dislike outfits to watch rankings update live.
+            Compare compatibility, occasion context, and explicit preferences. Save favorites, compare two looks side by side, or like/dislike outfits to watch rankings update live.
           </p>
         </div>
 
-        <div className="occasion-bar" role="group" aria-label="Select occasion">
-          {occasions.map((occ) => (
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+          <div className="occasion-bar" role="group" aria-label="Select occasion">
+            {occasions.map((occ) => (
+              <button
+                key={occ.id}
+                type="button"
+                className={`occasion-pill ${occasion === occ.id ? "active" : ""}`}
+                aria-pressed={occasion === occ.id}
+                onClick={() => onChangeOccasion(occ.id)}
+                title={occ.description}
+              >
+                {occ.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="view-mode-toggle" role="group" aria-label="Recommendation display order">
             <button
-              key={occ.id}
               type="button"
-              className={`occasion-pill ${occasion === occ.id ? "active" : ""}`}
-              aria-pressed={occasion === occ.id}
-              onClick={() => onChangeOccasion(occ.id)}
-              title={occ.description}
+              className={`view-mode-btn ${viewMode === "model_rank" ? "active" : ""}`}
+              aria-pressed={viewMode === "model_rank"}
+              onClick={() => onChangeViewMode("model_rank")}
             >
-              {occ.label}
+              Model rank (WARDIQ M3/M4)
             </button>
-          ))}
+            <button
+              type="button"
+              className={`view-mode-btn ${viewMode === "more_variety" ? "active" : ""}`}
+              aria-pressed={viewMode === "more_variety"}
+              onClick={() => onChangeViewMode("more_variety")}
+            >
+              More variety (Studio display)
+            </button>
+          </div>
         </div>
       </div>
 
       {data && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
           <span className="badge badge-wardiq">Connected: WARDIQ M3 Templates &amp; OCS</span>
           <span className="badge badge-wardiq">Connected: WARDIQ M4 Preferences, Context, Rerank &amp; WUS</span>
           <span
@@ -108,8 +175,27 @@ export function RecommendationsView({
             {data.pipeline_summary.pairwise_scoring || data.scoring_label}
           </span>
           <span style={{ fontSize: 12, color: "var(--ink-muted)", marginLeft: "auto" }} className="tabular">
-            Showing top {data.returned_count} of {data.total_valid_candidates} valid candidate combinations
+            {loading ? "Refreshing recommendations… · " : ""}
+            Showing {data.returned_count} of {data.total_valid_candidates} valid candidate combinations
+            {data.variety_metrics
+              ? ` · ${data.variety_metrics.unique_garments_shown}/${data.variety_metrics.total_wardrobe_items} garments shown`
+              : ""}
           </span>
+        </div>
+      )}
+
+      {data && data.display_mode === "more_variety" && (
+        <div className="variety-banner" role="note">
+          <div>
+            <strong>More variety (Studio display order):</strong>{" "}
+            {data.display_mode_note ||
+              "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates to show more distinct garments. Original ML model ranks and scores remain unchanged."}
+          </div>
+          {data.variety_metrics && (
+            <span className="badge badge-wardiq tabular" style={{ flexShrink: 0 }}>
+              Avg shared: {data.variety_metrics.avg_shared_garments_per_pair} pieces/pair
+            </span>
+          )}
         </div>
       )}
 
@@ -133,9 +219,9 @@ export function RecommendationsView({
         </div>
       )}
 
-      {movement && (
+      {activeMovement && (
         <div className="movement-banner" role="status" aria-live="polite">
-          <span>{movement.headline}</span>
+          <span>{activeMovement.headline}</span>
           <span className="badge badge-wardiq">Saved to your profile</span>
         </div>
       )}
@@ -193,23 +279,35 @@ export function RecommendationsView({
             ) : (
               <div className="outfit-stack">
                 {data.outfits.map((outfit) => {
-                  const prevRank = movement?.previousRanks[outfit.outfit_id];
+                  const prevRank = activeMovement?.previousRanks[outfit.outfit_id];
                   const delta = prevRank !== undefined ? prevRank - outfit.rank : null;
-                  const isTriggered = movement?.triggeredOutfitId === outfit.outfit_id;
+                  const isTriggered = activeMovement?.triggeredOutfitId === outfit.outfit_id;
                   const isBusy = submittingOutfitId === outfit.outfit_id;
                   const isSaving = savingOutfitId === outfit.outfit_id;
                   const pairsOpen = Boolean(expandedPairs[outfit.outfit_id]);
+                  const isComparing = compareIds.includes(outfit.outfit_id);
+                  const modelRank = outfit.model_rank ?? outfit.rank;
+                  const displayRank = outfit.display_rank ?? outfit.rank;
+                  const showSeparateDisplayRank = data.display_mode === "more_variety";
+                  const repeatedNames = outfit.repeated_garment_names ?? [];
 
                   return (
                     <article
                       key={outfit.outfit_id}
-                      className={`outfit-card ${outfit.rank === 1 ? "top-rank" : ""} ${
+                      className={`outfit-card ${displayRank === 1 ? "top-rank" : ""} ${
                         isTriggered ? "just-moved" : ""
-                      }`}
+                      } ${isComparing ? "compare-selected" : ""}`}
                     >
                       <div className="outfit-card-head">
                         <div className="outfit-rank-group">
-                          <span className="rank-number tabular">#{outfit.rank}</span>
+                          <span className="rank-number tabular">
+                            {showSeparateDisplayRank ? `Display #${displayRank}` : `#${modelRank}`}
+                          </span>
+                          {showSeparateDisplayRank && (
+                            <span className="badge badge-demo tabular" title="Original WARDIQ M3/M4 rerank rank">
+                              Model rank #{modelRank}
+                            </span>
+                          )}
 
                           {delta !== null && delta > 0 && (
                             <span className="badge badge-move-up tabular">
@@ -362,6 +460,15 @@ export function RecommendationsView({
                           " Provisional M3 LR scores are uncalibrated co-occurrence estimates."}
                       </div>
 
+                      {repeatedNames.length > 0 && (
+                        <div className="repeated-garments-note">
+                          <Repeat size={12} style={{ flexShrink: 0 }} />
+                          <span>
+                            Also appears in earlier looks: <strong>{repeatedNames.join(", ")}</strong>
+                          </span>
+                        </div>
+                      )}
+
                       <div className="outfit-footer">
                         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                           <span className="outfit-explanation">{outfit.explanation}</span>
@@ -378,6 +485,16 @@ export function RecommendationsView({
                         </div>
 
                         <div className="feedback-controls">
+                          <button
+                            type="button"
+                            className={`fb-btn ${isComparing ? "active-like" : ""}`}
+                            aria-pressed={isComparing}
+                            onClick={() => toggleCompare(outfit.outfit_id)}
+                          >
+                            <GitCompare size={14} />
+                            {isComparing ? "Selected" : "Compare"}
+                          </button>
+
                           <button
                             type="button"
                             className={`fb-btn ${outfit.is_saved ? "active-like" : ""}`}
@@ -572,6 +689,43 @@ export function RecommendationsView({
           </aside>
         </div>
       ) : null}
+
+      {compareOutfits.length > 0 && (
+        <div className="compare-tray" role="region" aria-label="Outfit comparison selector">
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <GitCompare size={16} />
+            <strong>
+              {compareOutfits.length === 1
+                ? `1 outfit selected (Model #${compareOutfits[0].model_rank ?? compareOutfits[0].rank}) — select 1 more to compare`
+                : `Ready to compare Model #${compareOutfits[0].model_rank ?? compareOutfits[0].rank} vs Model #${
+                    compareOutfits[1].model_rank ?? compareOutfits[1].rank
+                  }`}
+            </strong>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button type="button" className="btn btn-sm" onClick={() => setCompareIds([])}>
+              Clear
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={compareOutfits.length < 2}
+              onClick={() => setCompareOpen(true)}
+            >
+              Compare side by side
+            </button>
+          </div>
+        </div>
+      )}
+
+      <OutfitCompareModal
+        open={compareOpen && compareOutfits.length === 2}
+        occasionLabel={data?.occasion_label ?? occasion}
+        categories={categories}
+        left={compareOutfits[0] ?? null}
+        right={compareOutfits[1] ?? null}
+        onClose={() => setCompareOpen(false)}
+      />
     </section>
   );
 }

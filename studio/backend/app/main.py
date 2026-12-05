@@ -20,6 +20,9 @@ from fastapi.staticfiles import StaticFiles
 from app.config import (
     ALLOWED_IMAGE_FORMATS,
     DB_PATH,
+    DEMO_UPLOAD_SAMPLE_BY_ID,
+    DEMO_UPLOAD_SAMPLES,
+    DEMO_UPLOAD_SAMPLES_DIR,
     MAX_IMAGE_HEIGHT,
     MAX_IMAGE_WIDTH,
     MAX_UPLOAD_BYTES,
@@ -63,6 +66,7 @@ from app.schemas import (
     LoginRequest,
     MetadataResponse,
     PhotoInspectionResponse,
+    SampleGarmentOption,
     ProjectStatusResponse,
     RecommendationResponse,
     RegisterRequest,
@@ -755,6 +759,49 @@ def create_app(
             return detection, embedding, clip_version
         return detection
 
+    @app.get("/api/uploads/samples", response_model=list[SampleGarmentOption])
+    def list_upload_samples(
+        _auth: AuthContext = Depends(require_auth),
+    ) -> list[SampleGarmentOption]:
+        available: list[SampleGarmentOption] = []
+        for sample in DEMO_UPLOAD_SAMPLES:
+            path = (DEMO_UPLOAD_SAMPLES_DIR / sample["filename"]).resolve()
+            if not path.is_file():
+                continue
+            available.append(
+                SampleGarmentOption(
+                    id=sample["id"],
+                    name=sample["name"],
+                    filename=sample["filename"],
+                    suggested_category=sample["suggested_category"],
+                    hint=sample["hint"],
+                    source_note=sample["source_note"],
+                    image_url=f"/api/uploads/samples/{sample['id']}/image",
+                    is_sample=True,
+                )
+            )
+        return available
+
+    @app.get("/api/uploads/samples/{sample_id}/image")
+    def get_upload_sample_image(
+        sample_id: str,
+        _auth: AuthContext = Depends(require_auth),
+    ) -> Response:
+        sample = DEMO_UPLOAD_SAMPLE_BY_ID.get(sample_id)
+        if sample is None:
+            raise HTTPException(status_code=404, detail="Sample garment not found.")
+        path = (DEMO_UPLOAD_SAMPLES_DIR / sample["filename"]).resolve()
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Sample garment image file not found.")
+        return Response(
+            content=path.read_bytes(),
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
     @app.post("/api/uploads/inspect", response_model=PhotoInspectionResponse)
     async def inspect_photo(
         file: UploadFile = File(...),
@@ -953,11 +1000,17 @@ def create_app(
     def get_my_recommendations(
         occasion: str | None = Query(default=None),
         limit: int = Query(default=12, ge=1, le=30),
+        view_mode: str = Query(default="model_rank"),
         auth: AuthContext = Depends(require_auth),
     ) -> RecommendationResponse:
         selected_occasion = occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
             raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+        if view_mode not in {"model_rank", "more_variety"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported view_mode. Use 'model_rank' or 'more_variety'.",
+            )
 
         items = db.list_items(auth.user["id"])
         events = db.list_feedback_events(auth.user["id"])
@@ -970,6 +1023,7 @@ def create_app(
                 feedback_events=events,
                 saved_outfit_map=saved_map,
                 limit=limit,
+                view_mode=view_mode,
             )
         except Exception as exc:
             logger.exception("WARDIQ recommendation pipeline error: %s", exc)

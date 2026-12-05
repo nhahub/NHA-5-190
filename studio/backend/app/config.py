@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 STUDIO_ROOT = BACKEND_ROOT.parent
 SEED_ASSETS_DIR = BACKEND_ROOT / "seed_assets"
+DEMO_UPLOAD_SAMPLES_DIR = STUDIO_ROOT / "demo_upload_samples"
 
 
 def _discover_repo_root() -> Path:
@@ -191,3 +192,56 @@ STYLE_TAG_OPTIONS: list[str] = [
     "relaxed",
     "structured",
 ]
+
+# Curated local sample-garment gallery (always routed through normal upload screening & manual category confirmation)
+DEMO_UPLOAD_SAMPLES: list[dict[str, str]] = [
+    {
+        "id": "sample_camel_coat",
+        "name": "Camel Tailored Wool Coat",
+        "filename": "camel_tailored_coat.jpg",
+        "suggested_category": "outerwear",
+        "hint": "Fills Nadia's Outerwear gap",
+        "source_note": "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+    },
+    {
+        "id": "sample_wide_trousers",
+        "name": "Tailored Wide-Leg Trousers",
+        "filename": "tailored_wide_trousers.jpg",
+        "suggested_category": "bottom",
+        "hint": "Fills Layla's Bottom gap",
+        "source_note": "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+    },
+    {
+        "id": "sample_messenger_bag",
+        "name": "Espresso Leather Messenger Bag",
+        "filename": "leather_messenger_bag.jpg",
+        "suggested_category": "bag",
+        "hint": "Fills Tariq's Bag gap",
+        "source_note": "WARDIQ Studio generated sample (studio/ASSET_SOURCES.md)",
+    },
+    {
+        "id": "sample_emerald_blouse",
+        "name": "Emerald Draped Silk Blouse",
+        "filename": "emerald_silk_blouse.jpg",
+        "suggested_category": "top",
+        "hint": "Editorial colour top",
+        "source_note": "WARDIQ Studio generated sample (studio/ASSET_SOURCES.md)",
+    },
+    {
+        "id": "sample_white_sneakers",
+        "name": "Crisp White Canvas Low-Tops",
+        "filename": "white_canvas_sneakers.jpg",
+        "suggested_category": "footwear",
+        "hint": "Versatile casual footwear",
+        "source_note": "WARDIQ Studio generated sample (studio/ASSET_SOURCES.md)",
+    },
+    {
+        "id": "sample_burgundy_dress",
+        "name": "Burgundy Pleated Wrap Dress",
+        "filename": "burgundy_wrap_dress.jpg",
+        "suggested_category": "one_piece",
+        "hint": "Evening / studio one-piece",
+        "source_note": "WARDIQ Studio generated sample (studio/ASSET_SOURCES.md)",
+    },
+]
+DEMO_UPLOAD_SAMPLE_BY_ID: dict[str, dict[str, str]] = {s["id"]: s for s in DEMO_UPLOAD_SAMPLES}

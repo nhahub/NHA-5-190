@@ -5,6 +5,7 @@ import {
   Layers,
   LogOut,
   Plus,
+  Presentation,
   RotateCcw,
   Settings,
   Shield,
@@ -15,6 +16,7 @@ import { ApiError, api, setAuthInvalidHandler, setCsrfToken, setSessionGeneratio
 import { AccountSettingsView } from "./components/AccountSettingsView";
 import { AdminView } from "./components/AdminView";
 import { AuthView } from "./components/AuthView";
+import { PresentationModeOverlay } from "./components/PresentationModeOverlay";
 import { ProjectStatusView } from "./components/ProjectStatusView";
 import {
   RecommendationsView,
@@ -32,6 +34,7 @@ import type {
   ProjectStatusResponse,
   RankedOutfitResponse,
   RecommendationResponse,
+  RecommendationViewMode,
   SavedOutfitRecord,
   UserPublic,
 } from "./types";
@@ -60,6 +63,8 @@ export function App() {
   const [user, setUser] = useState<UserPublic | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => pathToTab(window.location.pathname));
   const [occasion, setOccasion] = useState<string>("smart_casual");
+  const [viewMode, setViewMode] = useState<RecommendationViewMode>("model_rank");
+  const [presentationOpen, setPresentationOpen] = useState(false);
 
   const [items, setItems] = useState<GarmentItem[]>([]);
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null);
@@ -91,14 +96,20 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   // Session generation invalidates ALL async callbacks across logout, expiry, deletion, and account switches.
   const sessionGenRef = useRef(0);
-  // Workspace refresh sequence deduplicates overlapping refreshes within the same active session.
+  // Workspace refresh sequence deduplicates overlapping full refreshes within the same active session.
   const workspaceReqSeqRef = useRef(0);
+  // Recommendation view sequence coordinates occasion/viewMode switches and feedback refreshes within a session.
+  const recViewSeqRef = useRef(0);
+  // Feedback operation sequence ensures stale feedback finally handlers never clear a newer submission's busy state.
+  const feedbackOpSeqRef = useRef(0);
 
   const advanceSessionGeneration = useCallback(() => {
     const nextGen = sessionGenRef.current + 1;
     sessionGenRef.current = nextGen;
     setSessionGeneration(nextGen);
     workspaceReqSeqRef.current += 1;
+    recViewSeqRef.current += 1;
+    feedbackOpSeqRef.current += 1;
     return nextGen;
   }, []);
 
@@ -168,6 +179,8 @@ export function App() {
     setResetting(false);
     setUploadOpen(false);
     setResetOpen(false);
+    setPresentationOpen(false);
+    setViewMode("model_rank");
     setActiveTab("recommendations");
   }, [advanceSessionGeneration, clearToast]);
 
@@ -192,9 +205,14 @@ export function App() {
   }, [user, navigateTab]);
 
   const refreshWorkspace = useCallback(
-    async (selectedOccasion: string, expectedSessionGen?: number) => {
+    async (
+      selectedOccasion: string,
+      expectedSessionGen?: number,
+      targetViewMode: RecommendationViewMode = "model_rank"
+    ) => {
       const sessionGen = expectedSessionGen ?? sessionGenRef.current;
       const seq = ++workspaceReqSeqRef.current;
+      const recSeq = ++recViewSeqRef.current;
       setWorkspaceLoading(true);
       setWorkspaceError(null);
       setRecommendationsError(null);
@@ -203,7 +221,7 @@ export function App() {
         const [meRes, itemsRes, recsRes, savedRes, statusRes] = await Promise.allSettled([
           api.getMe(),
           api.getItems(),
-          api.getRecommendations(selectedOccasion),
+          api.getRecommendations(selectedOccasion, 12, targetViewMode),
           api.getSavedOutfits(),
           api.getProjectStatus(),
         ]);
@@ -239,14 +257,16 @@ export function App() {
           );
         }
 
-        if (recsRes.status === "fulfilled") {
-          setRecommendations(recsRes.value);
-        } else {
-          setRecommendationsError(
-            recsRes.reason instanceof Error
-              ? recsRes.reason.message
-              : "Recommendations are temporarily unavailable."
-          );
+        if (recSeq === recViewSeqRef.current) {
+          if (recsRes.status === "fulfilled") {
+            setRecommendations(recsRes.value);
+          } else {
+            setRecommendationsError(
+              recsRes.reason instanceof Error
+                ? recsRes.reason.message
+                : "Recommendations are temporarily unavailable."
+            );
+          }
         }
 
         if (savedRes.status === "fulfilled") {
@@ -343,6 +363,8 @@ export function App() {
     setResetting(false);
     setUploadOpen(false);
     setResetOpen(false);
+    setPresentationOpen(false);
+    setViewMode("model_rank");
 
     setAuthBanner(null);
     setCsrfToken(session.csrf_token);
@@ -350,7 +372,7 @@ export function App() {
     setOccasion(session.user.default_occasion);
     const requestedTab = pathToTab(window.location.pathname);
     navigateTab(requestedTab === "admin" ? "admin" : "recommendations", session.user, true);
-    await refreshWorkspace(session.user.default_occasion, activeGen);
+    await refreshWorkspace(session.user.default_occasion, activeGen, "model_rank");
     if (activeGen !== sessionGenRef.current) return;
     showToast(toastMessage);
   };
@@ -370,14 +392,29 @@ export function App() {
 
   const handleChangeOccasion = async (nextOccasion: string) => {
     const gen = sessionGenRef.current;
+    feedbackOpSeqRef.current += 1;
+    setSubmittingOutfitId(null);
     setOccasion(nextOccasion);
     setMovement(null);
-    await refreshWorkspace(nextOccasion, gen);
+    await refreshWorkspace(nextOccasion, gen, viewMode);
+  };
+
+  const handleChangeViewMode = async (nextMode: RecommendationViewMode) => {
+    const gen = sessionGenRef.current;
+    feedbackOpSeqRef.current += 1;
+    setSubmittingOutfitId(null);
+    setViewMode(nextMode);
+    setMovement(null);
+    await refreshWorkspace(occasion, gen, nextMode);
   };
 
   const handleFeedback = async (outfitId: string, action: "like" | "dislike" | "clear") => {
     if (!recommendations) return;
     const gen = sessionGenRef.current;
+    const targetOccasion = occasion;
+    const targetViewMode = viewMode;
+    const fbSeq = ++feedbackOpSeqRef.current;
+    const recSeq = ++recViewSeqRef.current;
     const previousRanks: Record<string, number> = {};
     for (const outfit of recommendations.outfits) {
       previousRanks[outfit.outfit_id] = outfit.rank;
@@ -388,12 +425,12 @@ export function App() {
     setWorkspaceError(null);
     try {
       await api.submitFeedback(outfitId, action);
-      if (gen !== sessionGenRef.current) return;
+      if (gen !== sessionGenRef.current || recSeq !== recViewSeqRef.current) return;
       const [meRes, nextRecs] = await Promise.all([
         api.getMe(),
-        api.getRecommendations(occasion),
+        api.getRecommendations(targetOccasion, 12, targetViewMode),
       ]);
-      if (gen !== sessionGenRef.current) return;
+      if (gen !== sessionGenRef.current || recSeq !== recViewSeqRef.current) return;
       setCsrfToken(meRes.csrf_token);
       setUser(meRes.user);
       setRecommendations(nextRecs);
@@ -423,6 +460,8 @@ export function App() {
         action,
         previousRanks,
         headline,
+        occasion: targetOccasion,
+        viewMode: targetViewMode,
       });
     } catch (err) {
       if (gen !== sessionGenRef.current) return;
@@ -434,9 +473,10 @@ export function App() {
         });
         return;
       }
+      if (recSeq !== recViewSeqRef.current) return;
       setWorkspaceError(err instanceof Error ? err.message : "Could not record feedback.");
     } finally {
-      if (gen === sessionGenRef.current) {
+      if (gen === sessionGenRef.current && fbSeq === feedbackOpSeqRef.current) {
         setSubmittingOutfitId(null);
       }
     }
@@ -450,13 +490,13 @@ export function App() {
       if (outfit.is_saved && outfit.saved_outfit_record_id) {
         await api.deleteSavedOutfit(outfit.saved_outfit_record_id);
         if (gen !== sessionGenRef.current) return;
-        await refreshWorkspace(occasion, gen);
+        await refreshWorkspace(occasion, gen, viewMode);
         if (gen !== sessionGenRef.current) return;
         showToast("Removed outfit from Saved Outfits.");
       } else {
         await api.saveOutfit({ outfit_id: outfit.outfit_id, occasion });
         if (gen !== sessionGenRef.current) return;
-        await refreshWorkspace(occasion, gen);
+        await refreshWorkspace(occasion, gen, viewMode);
         if (gen !== sessionGenRef.current) return;
         showToast("Saved outfit to your collection.");
       }
@@ -479,7 +519,8 @@ export function App() {
       if (gen !== sessionGenRef.current) return;
       setUser(updated);
       setOccasion(updated.default_occasion);
-      await refreshWorkspace(updated.default_occasion, gen);
+      navigateTab("recommendations", updated, true);
+      await refreshWorkspace(updated.default_occasion, gen, viewMode);
       if (gen !== sessionGenRef.current) return;
       showToast(`Switched temporary demo copy to ${updated.name}.`);
     } catch (err) {
@@ -501,7 +542,7 @@ export function App() {
       setUser(updated);
       setOccasion(updated.default_occasion);
       setMovement(null);
-      await refreshWorkspace(updated.default_occasion, gen);
+      await refreshWorkspace(updated.default_occasion, gen, viewMode);
       if (gen !== sessionGenRef.current) return;
       setResetOpen(false);
       showToast("Your temporary demo session has been restored.");
@@ -523,7 +564,7 @@ export function App() {
   const handleItemSaved = async (saved: GarmentItem, expectedGen: number) => {
     if (expectedGen !== sessionGenRef.current) return;
     setMovement(null);
-    await refreshWorkspace(occasion, expectedGen);
+    await refreshWorkspace(occasion, expectedGen, viewMode);
     if (expectedGen !== sessionGenRef.current) return;
     showToast(`Added "${saved.name}" (${saved.dominant_color_name}) to your wardrobe`);
   };
@@ -531,7 +572,7 @@ export function App() {
   const handleWardrobeChanged = async (message: string, expectedGen: number) => {
     if (expectedGen !== sessionGenRef.current) return;
     setMovement(null);
-    await refreshWorkspace(occasion, expectedGen);
+    await refreshWorkspace(occasion, expectedGen, viewMode);
     if (expectedGen !== sessionGenRef.current) return;
     showToast(message);
   };
@@ -651,6 +692,16 @@ export function App() {
           <div className="header-actions">
             <button
               type="button"
+              className="btn btn-sm"
+              onClick={() => setPresentationOpen(true)}
+              title="Open guided projector presentation mode"
+            >
+              <Presentation size={14} />
+              Present
+            </button>
+
+            <button
+              type="button"
               className="btn btn-primary btn-sm"
               onClick={() => handleOpenUpload(null)}
             >
@@ -737,14 +788,16 @@ export function App() {
             data={recommendations}
             loading={workspaceLoading}
             error={recommendationsError ?? workspaceError}
+            viewMode={viewMode}
             submittingOutfitId={submittingOutfitId}
             savingOutfitId={savingOutfitId}
             movement={movement}
             onChangeOccasion={handleChangeOccasion}
+            onChangeViewMode={handleChangeViewMode}
             onFeedback={handleFeedback}
             onToggleSaveOutfit={handleToggleSaveOutfit}
             onOpenUpload={handleOpenUpload}
-            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode)}
           />
         )}
 
@@ -759,7 +812,7 @@ export function App() {
             error={workspaceError}
             onOpenUpload={handleOpenUpload}
             onChanged={(msg) => handleWardrobeChanged(msg, renderSessionGen)}
-            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode)}
           />
         )}
 
@@ -803,7 +856,7 @@ export function App() {
             status={projectStatus}
             loading={workspaceLoading}
             error={statusError ?? workspaceError}
-            onRetry={() => refreshWorkspace(occasion, renderSessionGen)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode)}
           />
         )}
 
@@ -811,6 +864,26 @@ export function App() {
           <AdminView key={user.id} currentAdminId={user.id} categories={metadata.categories} />
         )}
       </main>
+
+      <PresentationModeOverlay
+        open={presentationOpen}
+        user={user}
+        items={items}
+        occasion={occasion}
+        occasions={metadata.occasions}
+        categories={metadata.categories}
+        recommendations={recommendations}
+        projectStatus={projectStatus}
+        viewMode={viewMode}
+        submittingOutfitId={submittingOutfitId}
+        movement={movement}
+        onChangeOccasion={handleChangeOccasion}
+        onChangeViewMode={handleChangeViewMode}
+        onFeedback={handleFeedback}
+        onOpenUpload={handleOpenUpload}
+        onRequestResetDemo={() => setResetOpen(true)}
+        onClose={() => setPresentationOpen(false)}
+      />
 
       <UploadGarmentModal
         key={user.id}

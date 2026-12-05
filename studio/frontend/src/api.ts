@@ -8,6 +8,8 @@ import type {
   PhotoInspectionResponse,
   ProjectStatusResponse,
   RecommendationResponse,
+  RecommendationViewMode,
+  SampleGarmentOption,
   SavedOutfitRecord,
   UserPublic,
 } from "./types";
@@ -214,6 +216,49 @@ export const api = {
     return request<GarmentItem[]>(`/api/wardrobe/items${qs}`);
   },
 
+  getUploadSamples(): Promise<SampleGarmentOption[]> {
+    return request<SampleGarmentOption[]>("/api/uploads/samples");
+  },
+
+  async fetchSampleImageFile(sample: SampleGarmentOption): Promise<File> {
+    const reqSessionGeneration = activeSessionGeneration;
+    let resp: Response;
+    try {
+      resp = await fetch(sample.image_url, { credentials: "include" });
+    } catch {
+      throw new ApiError(
+        "Unable to reach the WARDIQ Studio server while loading the sample garment image.",
+        0,
+        "network_error"
+      );
+    }
+    if (!resp.ok) {
+      const authCode = resp.headers.get("X-Auth-Code");
+      let detail = "Could not load the selected sample garment image.";
+      const contentType = resp.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        try {
+          const payload = (await resp.json()) as { detail?: unknown };
+          if (typeof payload?.detail === "string") {
+            detail = payload.detail;
+          }
+        } catch {
+          // Keep default detail message
+        }
+      }
+      if (
+        authInvalidHandler &&
+        reqSessionGeneration === activeSessionGeneration &&
+        (resp.status === 401 || (resp.status === 403 && authCode === "account_disabled"))
+      ) {
+        authInvalidHandler(detail, authCode);
+      }
+      throw new ApiError(detail, resp.status, authCode);
+    }
+    const blob = await resp.blob();
+    return new File([blob], sample.filename, { type: blob.type || "image/jpeg" });
+  },
+
   inspectPhoto(file: File): Promise<PhotoInspectionResponse> {
     const form = new FormData();
     form.append("file", file);
@@ -258,8 +303,16 @@ export const api = {
     );
   },
 
-  getRecommendations(occasion: string, limit = 12): Promise<RecommendationResponse> {
-    const params = new URLSearchParams({ occasion, limit: String(limit) });
+  getRecommendations(
+    occasion: string,
+    limit = 12,
+    viewMode: RecommendationViewMode = "model_rank"
+  ): Promise<RecommendationResponse> {
+    const params = new URLSearchParams({
+      occasion,
+      limit: String(limit),
+      view_mode: viewMode,
+    });
     return request<RecommendationResponse>(`/api/recommendations?${params.toString()}`);
   },
 

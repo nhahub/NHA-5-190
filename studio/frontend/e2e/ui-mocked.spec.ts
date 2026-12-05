@@ -144,6 +144,11 @@ const MOCK_STATUS = {
   m5_swap_instructions: "Route finalized M5 pipeline through WardiqPipelineAdapter.",
 };
 
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
+
 async function setupSignedInMocks(
   page: Page,
   overrides: {
@@ -156,12 +161,39 @@ async function setupSignedInMocks(
 ) {
   let recCalls = 0;
 
-  const TINY_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
-    "base64"
-  );
   await page.route("**/api/media/**", (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+  );
+  await page.route("**/api/uploads/samples/*/image", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+  );
+  await page.route("**/api/uploads/samples", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          id: "sample_camel_coat",
+          name: "Camel Tailored Wool Coat",
+          filename: "camel_tailored_coat.jpg",
+          suggested_category: "outerwear",
+          hint: "Fills Nadia's Outerwear gap",
+          source_note: "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+          image_url: "/api/uploads/samples/sample_camel_coat/image",
+          is_sample: true,
+        },
+        {
+          id: "sample_wide_trousers",
+          name: "Tailored Wide-Leg Trousers",
+          filename: "tailored_wide_trousers.jpg",
+          suggested_category: "bottom",
+          hint: "Fills Layla's Bottom gap",
+          source_note: "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+          image_url: "/api/uploads/samples/sample_wide_trousers/image",
+          is_sample: true,
+        },
+      ]),
+    })
   );
   await page.route("**/api/metadata", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_METADATA) })
@@ -489,7 +521,7 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await dialog.locator("#garment-photo-input").setInputFiles(samplePath);
     await expect(dialog.getByText(/Photo verified/i)).toBeVisible();
     await dialog.locator("#garment-category").selectOption("top");
-    await dialog.getByRole("button", { name: "tailored" }).click();
+    await dialog.getByRole("button", { name: "tailored", exact: true }).click();
     await dialog.getByRole("button", { name: "Save to wardrobe" }).click();
     await expect(dialog).toBeHidden();
     expect(uploadCalls).toBe(2);
@@ -996,5 +1028,716 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await expect(page.locator(".movement-banner")).toContainText("Liking Outfit #2 moved it UP 1 spot to #1.");
     await expect(cards.first()).toContainText("Charcoal Knit Look");
     await expect(cards.first().getByRole("button", { name: "Liked", exact: true })).toBeVisible();
+  });
+
+  test("More variety toggle, side-by-side outfit comparison, sample gallery upload flow, and presentation mode", async ({
+    page,
+  }) => {
+    const modelRecs = {
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        { id: "cand_v1", pieceName: "Emerald Midi Dress", final: 0.84, feedback: null, pref: null },
+        { id: "cand_v2", pieceName: "Noir Satin Dress", final: 0.77, feedback: "like", pref: 1.0 }
+      ),
+      display_mode: "model_rank",
+      display_mode_label: "WARDIQ Model Rank (M3/M4)",
+      display_mode_note: "Exact WARDIQ M4 rerank order.",
+      variety_metrics: {
+        unique_outfit_ids: 2,
+        unique_garments_shown: 2,
+        total_wardrobe_items: 12,
+        avg_shared_garments_per_pair: 0,
+        avg_jaccard_overlap: 0,
+      },
+    };
+    const varietyRecs = {
+      ...modelRecs,
+      display_mode: "more_variety",
+      display_mode_label: "More variety (Studio display order)",
+      display_mode_note:
+        "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates. Original ML model ranks and scores remain unchanged.",
+      outfits: [
+        { ...modelRecs.outfits[0], rank: 1, model_rank: 1, display_rank: 1, repeated_garment_names: [] },
+        {
+          ...modelRecs.outfits[1],
+          rank: 5,
+          model_rank: 5,
+          display_rank: 2,
+          repeated_garment_names: ["Black Leather Heel Sandals"],
+        },
+      ],
+    };
+
+    await setupSignedInMocks(page, { recommendations: modelRecs });
+    await page.unroute("**/api/recommendations**");
+    await page.route("**/api/recommendations**", (route) => {
+      const url = new URL(route.request().url());
+      const mode = url.searchParams.get("view_mode");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mode === "more_variety" ? varietyRecs : modelRecs),
+      });
+    });
+
+    let sampleInspectCalls = 0;
+    await page.route("**/api/uploads/inspect", (route) => {
+      sampleInspectCalls += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          valid: true,
+          width: 448,
+          height: 600,
+          format: "JPEG",
+          size_bytes: 18000,
+          dominant_color_name: "Tan",
+          dominant_color_hex: "#c29b6c",
+          color_palette: [{ L: 65, a: 8, b: 22, proportion: 1, hex: "#c29b6c", name: "Tan" }],
+          color_extractor_version: "wardiq.color.v1",
+          garment_check_status: "accepted",
+          garment_confidence: 0.99,
+          garment_detector_model: "openai/clip-vit-base-patch32",
+          suggested_category: null,
+          prediction_confidence: null,
+          category_suggestion_source: "manual_only",
+          requires_manual_confirmation: true,
+        }),
+      });
+    });
+
+    await page.goto("/");
+
+    // 1. Toggle More variety -> preserves original Model rank #5 alongside Display #2 and explains repeated garments
+    await page.getByRole("button", { name: /More variety \(Studio display\)/i }).click();
+    await expect(page.getByText(/Studio-only display heuristic selecting from valid WARDIQ/i)).toBeVisible();
+    await expect(page.getByText("Display #2")).toBeVisible();
+    await expect(page.getByText("Model rank #5")).toBeVisible();
+    await expect(page.getByText(/Also appears in earlier looks:/i)).toBeVisible();
+
+    // 2. Side-by-side comparison of 2 outfits -> shows evidence-only differences & preserves No evidence
+    const cards = page.locator("article.outfit-card");
+    await cards.nth(0).getByRole("button", { name: "Compare" }).click();
+    await cards.nth(1).getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("button", { name: "Compare side by side" }).click();
+    const cmpDlg = page.getByRole("dialog");
+    await expect(cmpDlg.getByRole("heading", { name: /Compare Two Outfits/i })).toBeVisible();
+    await expect(cmpDlg.getByText(/Why these two outfits differ/i)).toBeVisible();
+    await expect(cmpDlg.getByText("— No evidence").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(cmpDlg).toBeHidden();
+
+    // 3. Sample-garment gallery inside Upload modal runs through normal inspect + manual confirmation
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    const upDlg = page.getByRole("dialog");
+    await expect(upDlg.getByText("Camel Tailored Wool Coat")).toBeVisible();
+    await upDlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible();
+    expect(sampleInspectCalls).toBe(1);
+    await expect(upDlg.getByRole("button", { name: "Save to wardrobe" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(upDlg).toBeHidden();
+
+    // 4. Presentation mode -> 5 guided steps + Escape exits back cleanly
+    await page.getByRole("button", { name: "Present" }).click();
+    const pres = page.getByRole("dialog", { name: /WARDIQ Studio · Presentation Mode/i });
+    await expect(pres).toBeVisible();
+    await pres.getByRole("button", { name: "Next step" }).click();
+    await expect(pres.getByText(/Ranked Outfits/i)).toBeVisible();
+    await pres.getByRole("button", { name: /5\. Pipeline Honesty/i }).click();
+    await expect(pres.getByText(/Transparent Pipeline & Model Status/i)).toBeVisible();
+    await pres.getByRole("button", { name: "Exit presentation" }).click();
+    await expect(pres).toBeHidden();
+  });
+
+  test("sample-selection race: delayed Sample A and stale error do not overwrite Sample B, and preview URLs revoke cleanly", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const stats = { created: [] as string[], revoked: [] as string[] };
+      (window as unknown as { __blobStats: typeof stats }).__blobStats = stats;
+      const origCreate = URL.createObjectURL.bind(URL);
+      const origRevoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (obj: Blob | MediaSource) => {
+        const url = origCreate(obj);
+        stats.created.push(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url: string) => {
+        stats.revoked.push(url);
+        origRevoke(url);
+      };
+    });
+
+    await setupSignedInMocks(page);
+    await page.unroute("**/api/uploads/samples/*/image");
+
+    let releaseSampleA!: () => void;
+    let sampleARequested = false;
+    let sampleAMode: "ok" | "fail" = "ok";
+    await page.route("**/api/uploads/samples/sample_camel_coat/image", async (route) => {
+      if (route.request().resourceType() !== "fetch") {
+        return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG });
+      }
+      sampleARequested = true;
+      await new Promise<void>((resolve) => {
+        releaseSampleA = resolve;
+      });
+      if (sampleAMode === "fail") {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Stale Sample A download failure" }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG });
+    });
+    await page.route("**/api/uploads/samples/sample_wide_trousers/image", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+    );
+
+    let inspectDelayGate: (() => void) | null = null;
+    let holdNextInspect = false;
+    const inspectedFilenames: string[] = [];
+    await page.route("**/api/uploads/inspect", async (route) => {
+      const rawBody = route.request().postData() || "";
+      const isTrousers = rawBody.includes("tailored_wide_trousers");
+      inspectedFilenames.push(isTrousers ? "tailored_wide_trousers.jpg" : "camel_tailored_coat.jpg");
+      if (holdNextInspect) {
+        holdNextInspect = false;
+        await new Promise<void>((resolve) => {
+          inspectDelayGate = resolve;
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          valid: true,
+          width: 448,
+          height: 600,
+          format: "JPEG",
+          size_bytes: 18000,
+          dominant_color_name: isTrousers ? "Obsidian" : "Camel",
+          dominant_color_hex: isTrousers ? "#1c1c1e" : "#c29b6c",
+          color_palette: [
+            {
+              L: isTrousers ? 15 : 65,
+              a: 0,
+              b: 0,
+              proportion: 1,
+              hex: isTrousers ? "#1c1c1e" : "#c29b6c",
+              name: isTrousers ? "Obsidian" : "Camel",
+            },
+          ],
+          color_extractor_version: "wardiq.color.v1",
+          garment_check_status: "accepted",
+          garment_confidence: 0.99,
+          garment_detector_model: "openai/clip-vit-base-patch32",
+          suggested_category: null,
+          prediction_confidence: null,
+          category_suggestion_source: "manual_only",
+          requires_manual_confirmation: true,
+        }),
+      });
+    });
+
+    let savedItemPayloadName = "";
+    await page.route("**/api/wardrobe/items", (route) => {
+      if (route.request().method() === "POST") {
+        const body = route.request().postData() || "";
+        savedItemPayloadName = body.includes("Tailored Wide-Leg Trousers") ? "Tailored Wide-Leg Trousers" : "other";
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "item_sample_b",
+            user_id: MOCK_USER.id,
+            name: "Tailored Wide-Leg Trousers",
+            category: "bottom",
+            style_tags: [],
+            photo_url: "/api/media/item_sample_b",
+            dominant_color_name: "Obsidian",
+            dominant_color_hex: "#1c1c1e",
+            color_palette: [{ L: 15, a: 0, b: 0, proportion: 1, hex: "#1c1c1e", name: "Obsidian" }],
+            color_extractor_version: "wardiq.color.v1",
+            category_source: "manual_confirmed",
+            predicted_category: null,
+            prediction_confidence: null,
+            width: 448,
+            height: 600,
+            created_at: "2026-12-05T10:00:00+00:00",
+            updated_at: "2026-12-05T10:00:00+00:00",
+          }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    const dlg = page.getByRole("dialog");
+
+    // 1. Click Sample A (delayed download), then immediately switch to Sample B
+    const sampleABtn = dlg.getByRole("button", { name: /Camel Tailored Wool Coat/i });
+    const sampleBBtn = dlg.getByRole("button", { name: /Tailored Wide-Leg Trousers/i });
+    await sampleABtn.click();
+    await expect.poll(() => sampleARequested).toBe(true);
+    await expect(dlg.getByText(/Checking photo/i)).toBeVisible();
+
+    await sampleBBtn.click();
+    await expect(dlg.getByText(/Photo verified/i)).toBeVisible();
+    await expect(dlg.getByLabel("Item name")).toHaveValue("Tailored Wide-Leg Trousers");
+    await expect(dlg.getByText("Obsidian")).toBeVisible();
+    await expect(sampleBBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Release delayed Sample A -> MUST NOT overwrite Sample B or inspect Sample A
+    releaseSampleA();
+    await page.waitForTimeout(150);
+    await expect(dlg.getByLabel("Item name")).toHaveValue("Tailored Wide-Leg Trousers");
+    await expect(dlg.getByText("Obsidian")).toBeVisible();
+    await expect(dlg.getByText("Camel", { exact: true })).toHaveCount(0);
+    await expect(sampleBBtn).toHaveAttribute("aria-pressed", "true");
+    expect(inspectedFilenames).toEqual(["tailored_wide_trousers.jpg"]);
+
+    // 2. Stale Sample A failure must NOT show error or clear Sample B's active inspecting state
+    sampleAMode = "fail";
+    sampleARequested = false;
+    await sampleABtn.click();
+    await expect.poll(() => sampleARequested).toBe(true);
+
+    holdNextInspect = true;
+    await sampleBBtn.click();
+    await expect.poll(() => inspectDelayGate !== null).toBe(true);
+    await expect(dlg.getByText(/Checking photo/i)).toBeVisible();
+
+    // Release Sample A's 500 error while Sample B is still inspecting
+    releaseSampleA();
+    await page.waitForTimeout(150);
+    await expect(dlg.getByRole("alert")).toHaveCount(0);
+    await expect(dlg.getByText(/Checking photo/i)).toBeVisible();
+    await expect(sampleBBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Now finish Sample B's inspect, confirm category manually, and save normally
+    inspectDelayGate!();
+    await expect(dlg.getByText(/Photo verified/i)).toBeVisible();
+    await dlg.getByLabel("Category").selectOption("bottom");
+    await expect(dlg.getByRole("button", { name: "Save to wardrobe" })).toBeEnabled();
+    await dlg.getByRole("button", { name: "Save to wardrobe" }).click();
+    await expect(dlg).toBeHidden();
+    expect(savedItemPayloadName).toBe("Tailored Wide-Leg Trousers");
+
+    // Every created blob preview URL was revoked cleanly
+    const blobStats = await page.evaluate(
+      () => (window as unknown as { __blobStats: { created: string[]; revoked: string[] } }).__blobStats
+    );
+    expect(blobStats.created.length).toBeGreaterThanOrEqual(2);
+    expect(blobStats.revoked.length).toBe(blobStats.created.length);
+  });
+
+  test("sample-selection race: delayed sample does not overwrite local file or a reopened modal", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const stats = { created: [] as string[], revoked: [] as string[] };
+      (window as unknown as { __blobStats: typeof stats }).__blobStats = stats;
+      const origCreate = URL.createObjectURL.bind(URL);
+      const origRevoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (obj: Blob | MediaSource) => {
+        const url = origCreate(obj);
+        stats.created.push(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url: string) => {
+        stats.revoked.push(url);
+        origRevoke(url);
+      };
+    });
+
+    await setupSignedInMocks(page);
+    await page.unroute("**/api/uploads/samples/*/image");
+
+    let releaseSampleA!: () => void;
+    let sampleARequests = 0;
+    await page.route("**/api/uploads/samples/sample_camel_coat/image", async (route) => {
+      if (route.request().resourceType() !== "fetch") {
+        return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG });
+      }
+      sampleARequests += 1;
+      await new Promise<void>((resolve) => {
+        releaseSampleA = resolve;
+      });
+      return route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG });
+    });
+    await page.route("**/api/uploads/samples/sample_wide_trousers/image", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+    );
+
+    let inspectCalls = 0;
+    await page.route("**/api/uploads/inspect", (route) => {
+      inspectCalls += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          valid: true,
+          width: 400,
+          height: 500,
+          format: "PNG",
+          size_bytes: 1200,
+          dominant_color_name: "Ivory",
+          dominant_color_hex: "#f5f4ee",
+          color_palette: [{ L: 95, a: 0, b: 2, proportion: 1, hex: "#f5f4ee", name: "Ivory" }],
+          color_extractor_version: "wardiq.color.v1",
+          garment_check_status: "accepted",
+          garment_confidence: 0.96,
+          garment_detector_model: "openai/clip-vit-base-patch32",
+          suggested_category: null,
+          prediction_confidence: null,
+          category_suggestion_source: "manual_only",
+          requires_manual_confirmation: true,
+        }),
+      });
+    });
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    const dlg = page.getByRole("dialog");
+
+    // 1. Select Sample A (pending download), then pick a local file
+    await dlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
+    await expect.poll(() => sampleARequests).toBe(1);
+
+    await dlg.locator("#garment-photo-input").setInputFiles({
+      name: "local_silk_shirt.png",
+      mimeType: "image/png",
+      buffer: TINY_PNG,
+    });
+    await expect(dlg.getByText(/Photo verified/i)).toBeVisible();
+    await expect(dlg.getByLabel("Item name")).toHaveValue("Local Silk Shirt");
+    await expect(dlg.getByText("Ivory")).toBeVisible();
+
+    // Release delayed Sample A -> local file MUST stay selected
+    releaseSampleA();
+    await page.waitForTimeout(150);
+    await expect(dlg.getByLabel("Item name")).toHaveValue("Local Silk Shirt");
+    await expect(dlg.getByText("Ivory")).toBeVisible();
+    await expect(dlg.getByRole("button", { name: /Camel Tailored Wool Coat/i })).toHaveAttribute("aria-pressed", "false");
+    expect(inspectCalls).toBe(1);
+
+    // 2. Select Sample A (pending download), close and reopen modal, then release Sample A
+    await dlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
+    await expect.poll(() => sampleARequests).toBe(2);
+
+    await dlg.getByRole("button", { name: "Close" }).click();
+    await expect(dlg).toBeHidden();
+
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg.getByLabel("Item name")).toHaveValue("");
+    await expect(dlg.locator(".upload-preview-row")).toHaveCount(0);
+
+    // Release delayed Sample A from prior modal session -> reopened modal MUST remain clean
+    releaseSampleA();
+    await page.waitForTimeout(150);
+    await expect(dlg.getByLabel("Item name")).toHaveValue("");
+    await expect(dlg.locator(".upload-preview-row")).toHaveCount(0);
+    await expect(dlg.getByText(/Photo verified/i)).toHaveCount(0);
+    await expect(dlg.getByRole("alert")).toHaveCount(0);
+    expect(inspectCalls).toBe(1);
+
+    // Close modal and verify all created preview URLs were revoked
+    await dlg.getByRole("button", { name: "Close" }).click();
+    const blobStats = await page.evaluate(
+      () => (window as unknown as { __blobStats: { created: string[]; revoked: string[] } }).__blobStats
+    );
+    expect(blobStats.created.length).toBe(1);
+    expect(blobStats.revoked.length).toBe(1);
+  });
+
+  test("recommendation view/feedback race: delayed Model rank feedback does not overwrite More variety or clear loading state", async ({
+    page,
+  }) => {
+    const persistedFeedback: Array<{ outfit_id: string; action: string }> = [];
+
+    const makeModelRecs = (liked: boolean) => ({
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        liked
+          ? { id: "cand_m2", pieceName: "Model Mode Liked Knit", final: 0.91, feedback: "like", pref: 1.0 }
+          : { id: "cand_m1", pieceName: "Model Mode Trench Look", final: 0.83, feedback: null, pref: null },
+        liked
+          ? { id: "cand_m1", pieceName: "Model Mode Trench Look", final: 0.83, feedback: null, pref: null }
+          : { id: "cand_m2", pieceName: "Model Mode Liked Knit", final: 0.78, feedback: null, pref: null }
+      ),
+      occasion: "smart_casual",
+      occasion_label: "Smart Casual",
+      display_mode: "model_rank",
+      display_mode_label: "WARDIQ Model Rank (M3/M4)",
+      display_mode_note: "Exact WARDIQ M4 rerank order.",
+    });
+
+    const makeVarietyRecs = (liked: boolean) => ({
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        { id: "cand_v1", pieceName: "Variety Mode Satin Dress", final: 0.85, feedback: null, pref: null },
+        {
+          id: "cand_m2",
+          pieceName: "Model Mode Liked Knit",
+          final: liked ? 0.91 : 0.78,
+          feedback: liked ? "like" : null,
+          pref: liked ? 1.0 : null,
+        }
+      ),
+      occasion: "smart_casual",
+      occasion_label: "Smart Casual",
+      display_mode: "more_variety",
+      display_mode_label: "More variety (Studio display order)",
+      display_mode_note:
+        "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates. Original ML model ranks and scores remain unchanged.",
+      outfits: [
+        {
+          ...buildTwoOutfitRecs(
+            MOCK_USER.id,
+            { id: "cand_v1", pieceName: "Variety Mode Satin Dress", final: 0.85, feedback: null, pref: null },
+            {
+              id: "cand_m2",
+              pieceName: "Model Mode Liked Knit",
+              final: liked ? 0.91 : 0.78,
+              feedback: liked ? "like" : null,
+              pref: liked ? 1.0 : null,
+            }
+          ).outfits[0],
+          rank: 1,
+          model_rank: 1,
+          display_rank: 1,
+          repeated_garment_names: [],
+        },
+        {
+          ...buildTwoOutfitRecs(
+            MOCK_USER.id,
+            { id: "cand_v1", pieceName: "Variety Mode Satin Dress", final: 0.85, feedback: null, pref: null },
+            {
+              id: "cand_m2",
+              pieceName: "Model Mode Liked Knit",
+              final: liked ? 0.91 : 0.78,
+              feedback: liked ? "like" : null,
+              pref: liked ? 1.0 : null,
+            }
+          ).outfits[1],
+          rank: 5,
+          model_rank: 5,
+          display_rank: 2,
+          repeated_garment_names: [],
+        },
+      ],
+    });
+
+    await setupSignedInMocks(page, { recommendations: makeModelRecs(false) });
+    await page.unroute("**/api/recommendations**");
+
+    let releaseStaleModelRecs: (() => void) | null = null;
+    let releaseVarietyRecs: (() => void) | null = null;
+    let staleModelRecsReleased = false;
+    let modelRecCalls = 0;
+
+    await page.route("**/api/feedback", async (route) => {
+      const payload = route.request().postDataJSON() as { outfit_id: string; action: string };
+      persistedFeedback.push(payload);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ event_id: "evt_1", action: payload.action }),
+      });
+    });
+
+    await page.route("**/api/recommendations**", async (route) => {
+      const url = new URL(route.request().url());
+      const mode = url.searchParams.get("view_mode") || "model_rank";
+      const hasLike = persistedFeedback.some((f) => f.outfit_id === "cand_m2" && f.action === "like");
+      if (mode === "model_rank") {
+        modelRecCalls += 1;
+        if (modelRecCalls === 2) {
+          // Delay feedback's follow-up model_rank response
+          await new Promise<void>((resolve) => {
+            releaseStaleModelRecs = resolve;
+          });
+          staleModelRecsReleased = true;
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(makeModelRecs(hasLike)),
+        });
+      }
+      // Hold More variety briefly so we verify stale feedback does NOT clear its loading state
+      await new Promise<void>((resolve) => {
+        releaseVarietyRecs = resolve;
+      });
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(makeVarietyRecs(hasLike)),
+      });
+    });
+
+    await page.goto("/");
+    const recSection = page.locator('section[aria-label="Outfit recommendations and wardrobe gap"]');
+    await expect(page.getByText("Model Mode Trench Look")).toBeVisible();
+
+    // 1. Trigger Like in Model rank -> feedback persists immediately, follow-up model_rank recs hang
+    await page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Like", exact: true }).click();
+    await expect.poll(() => persistedFeedback.length).toBe(1);
+    await expect.poll(() => releaseStaleModelRecs !== null).toBe(true);
+
+    // 2. Switch to More variety while old Model rank feedback follow-up is still pending
+    const varietyBtn = page.getByRole("button", { name: /More variety \(Studio display\)/i });
+    await varietyBtn.click();
+    await expect(varietyBtn).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => releaseVarietyRecs !== null).toBe(true);
+    await expect(recSection).toHaveAttribute("aria-busy", "true");
+
+    // 3. Release old Model rank feedback response BEFORE More variety finishes
+    releaseStaleModelRecs!();
+    await expect.poll(() => staleModelRecsReleased).toBe(true);
+    await page.waitForTimeout(150);
+
+    // Stale response MUST NOT clear More variety's loading state, show an old movement banner, or flip controls
+    await expect(recSection).toHaveAttribute("aria-busy", "true");
+    await expect(varietyBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".movement-banner")).toHaveCount(0);
+
+    // 4. Now release More variety -> displays More variety cards, explanations, and persisted Liked state
+    releaseVarietyRecs!();
+    await expect(recSection).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByText(/Studio-only display heuristic selecting from valid WARDIQ/i)).toBeVisible();
+    await expect(page.getByText("Variety Mode Satin Dress")).toBeVisible();
+    await expect(page.getByText("Display #2", { exact: true })).toBeVisible();
+    await expect(page.getByText("Model rank #5", { exact: true })).toBeVisible();
+    await expect(page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Liked", exact: true })).toBeVisible();
+    await expect(page.locator(".movement-banner")).toHaveCount(0);
+    expect(persistedFeedback).toEqual([{ outfit_id: "cand_m2", action: "like" }]);
+  });
+
+  test("recommendation view/feedback race: delayed feedback does not overwrite occasion switch, and active-session 401 still signs out", async ({
+    page,
+  }) => {
+    const persistedFeedback: Array<{ outfit_id: string; action: string }> = [];
+
+    const smartCasualRecs = (liked: boolean) => ({
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        liked
+          ? { id: "cand_sc2", pieceName: "Smart Casual Oxford Look", final: 0.9, feedback: "like", pref: 1.0 }
+          : { id: "cand_sc1", pieceName: "Smart Casual Knit Look", final: 0.82, feedback: null, pref: null },
+        liked
+          ? { id: "cand_sc1", pieceName: "Smart Casual Knit Look", final: 0.82, feedback: null, pref: null }
+          : { id: "cand_sc2", pieceName: "Smart Casual Oxford Look", final: 0.77, feedback: null, pref: null }
+      ),
+      occasion: "smart_casual",
+      occasion_label: "Smart Casual",
+      display_mode: "model_rank",
+    });
+
+    const workFormalRecs = (liked: boolean) => ({
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        { id: "cand_wf1", pieceName: "Work Tailored Blazer Look", final: 0.88, feedback: null, pref: null },
+        {
+          id: "cand_sc2",
+          pieceName: "Smart Casual Oxford Look",
+          final: liked ? 0.86 : 0.75,
+          feedback: liked ? "like" : null,
+          pref: liked ? 1.0 : null,
+        }
+      ),
+      occasion: "work_formal",
+      occasion_label: "Work / Tailored",
+      display_mode: "model_rank",
+    });
+
+    await setupSignedInMocks(page, { recommendations: smartCasualRecs(false) });
+    await page.unroute("**/api/recommendations**");
+
+    let releaseStaleOccasionRecs: (() => void) | null = null;
+    let staleOccasionReleased = false;
+    let smartCasualCalls = 0;
+    let triggerAuthExpiry = false;
+
+    await page.route("**/api/feedback", async (route) => {
+      if (triggerAuthExpiry) {
+        return route.fulfill({
+          status: 401,
+          headers: { "X-Auth-Code": "session_expired" },
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Your session has expired. Please sign in again." }),
+        });
+      }
+      const payload = route.request().postDataJSON() as { outfit_id: string; action: string };
+      persistedFeedback.push(payload);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ event_id: "evt_occ_1", action: payload.action }),
+      });
+    });
+
+    await page.route("**/api/recommendations**", async (route) => {
+      const url = new URL(route.request().url());
+      const occ = url.searchParams.get("occasion") || "smart_casual";
+      const hasLike = persistedFeedback.some((f) => f.outfit_id === "cand_sc2" && f.action === "like");
+      if (occ === "smart_casual") {
+        smartCasualCalls += 1;
+        if (smartCasualCalls === 2) {
+          await new Promise<void>((resolve) => {
+            releaseStaleOccasionRecs = resolve;
+          });
+          staleOccasionReleased = true;
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(smartCasualRecs(hasLike)),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(workFormalRecs(hasLike)),
+      });
+    });
+
+    await page.goto("/");
+    await expect(page.getByText("Smart Casual Knit Look")).toBeVisible();
+
+    // 1. Trigger Like in Smart Casual -> persists feedback, delays Smart Casual follow-up
+    await page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Like", exact: true }).click();
+    await expect.poll(() => persistedFeedback.length).toBe(1);
+    await expect.poll(() => releaseStaleOccasionRecs !== null).toBe(true);
+
+    // 2. Switch occasion to Work / Tailored -> loads Work / Tailored cleanly with persisted Liked state
+    const workBtn = page.getByRole("button", { name: "Work / Tailored", exact: true });
+    await workBtn.click();
+    await expect(workBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Work Tailored Blazer Look")).toBeVisible();
+    await expect(page.locator("article.outfit-card").nth(1).getByRole("button", { name: "Liked", exact: true })).toBeVisible();
+
+    // 3. Release delayed Smart Casual feedback response -> MUST NOT overwrite Work / Tailored or show old banner
+    releaseStaleOccasionRecs!();
+    await expect.poll(() => staleOccasionReleased).toBe(true);
+    await page.waitForTimeout(150);
+
+    await expect(workBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText("Work Tailored Blazer Look")).toBeVisible();
+    await expect(page.getByText("Smart Casual Knit Look")).toHaveCount(0);
+    await expect(page.locator(".movement-banner")).toHaveCount(0);
+    expect(persistedFeedback).toEqual([{ outfit_id: "cand_sc2", action: "like" }]);
+
+    // 4. Active-session 401 still invalidates session and returns cleanly to Welcome back
+    triggerAuthExpiry = true;
+    await page.locator("article.outfit-card").first().getByRole("button", { name: "Like", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+    await expect(page.getByText(/Your session has expired/i)).toBeVisible();
   });
 });

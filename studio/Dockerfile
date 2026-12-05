@@ -46,9 +46,11 @@ COPY src /opt/wardiq/src
 COPY configs /opt/wardiq/configs
 RUN pip install --no-cache-dir --no-deps -e /opt/wardiq
 
-# Copy WARDIQ Studio backend code and immutable curated demo seed assets
+# Copy WARDIQ Studio backend code, immutable curated demo seed assets, and sample-gallery fixtures
 COPY studio/backend/app /app/backend/app
 COPY studio/backend/seed_assets /app/backend/seed_assets
+COPY studio/demo_upload_samples /app/demo_upload_samples
+COPY studio/ASSET_SOURCES.md /app/ASSET_SOURCES.md
 COPY --from=frontend-builder /frontend/dist /app/frontend_dist
 COPY studio/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh

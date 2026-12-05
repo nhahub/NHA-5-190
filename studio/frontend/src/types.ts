@@ -62,6 +62,19 @@ export interface GarmentItem {
   updated_at: string;
 }
 
+export interface SampleGarmentOption {
+  id: string;
+  name: string;
+  filename: string;
+  suggested_category: string;
+  hint: string;
+  source_note: string;
+  image_url: string;
+  is_sample: boolean;
+}
+
+export type RecommendationViewMode = "model_rank" | "more_variety";
+
 export interface PhotoInspectionResponse {
   valid: boolean;
   width: number;
@@ -119,6 +132,8 @@ export interface ScoreBreakdown {
 export interface RankedOutfitResponse {
   outfit_id: string;
   rank: number;
+  model_rank?: number | null;
+  display_rank?: number | null;
   template_id: string;
   pieces: OutfitPiece[];
   scores: ScoreBreakdown;
@@ -127,6 +142,7 @@ export interface RankedOutfitResponse {
   saved_outfit_record_id: string | null;
   pairwise: PairwiseBreakdown[];
   explanation: string;
+  repeated_garment_names?: string[];
 }
 
 export interface AlternativeGap {
@@ -161,6 +177,14 @@ export interface WardrobeGapSuggestion {
   alternative_gaps: AlternativeGap[];
 }
 
+export interface VarietyMetrics {
+  unique_outfit_ids: number;
+  unique_garments_shown: number;
+  total_wardrobe_items: number;
+  avg_shared_garments_per_pair: number;
+  avg_jaccard_overlap: number;
+}
+
 export interface RecommendationResponse {
   user_id: string;
   occasion: string;
@@ -174,6 +198,10 @@ export interface RecommendationResponse {
   missing_categories: string[];
   pipeline_summary: Record<string, string>;
   rerank_summary?: Record<string, unknown> | null;
+  display_mode?: RecommendationViewMode;
+  display_mode_label?: string;
+  display_mode_note?: string | null;
+  variety_metrics?: VarietyMetrics | null;
 }
 
 export interface SavedOutfitRecord {

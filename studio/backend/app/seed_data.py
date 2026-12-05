@@ -23,8 +23,8 @@ DEMO_TEMPLATES: list[dict[str, Any]] = [
         "name": "Nadia",
         "subtitle": "Minimalist Capsule",
         "persona_note": (
-            "Clean neutrals, crisp shirting, and structured staples. Starts with zero feedback "
-            "so you can demonstrate missing preference values and live reranking."
+            "Clean neutrals, crisp shirting, knitwear, and tailored staples with zero outerwear — "
+            "starts with no feedback to show explicit null preference evidence and live reranking."
         ),
         "default_occasion": "smart_casual",
         "accent_hint": "Tailored neutrals · Missing outerwear",
@@ -34,22 +34,22 @@ DEMO_TEMPLATES: list[dict[str, Any]] = [
         "name": "Tariq",
         "subtitle": "Weekend Utility",
         "persona_note": (
-            "Relaxed knitwear, denim, khaki chinos, and olive layering. Includes preloaded "
-            "feedback events to illustrate preference-driven reranking."
+            "Relaxed knitwear, denim, khaki chinos, olive layering, and utility jackets with no bag — "
+            "includes preloaded feedback events to illustrate preference-driven reranking."
         ),
         "default_occasion": "casual",
-        "accent_hint": "Earthy layers · Preloaded preferences",
+        "accent_hint": "Earthy layers · Missing bag · Preloaded preferences",
     },
     {
         "id": "layla_editorial",
         "name": "Layla",
         "subtitle": "Studio Editorial",
         "persona_note": (
-            "Dress-forward evening and studio staples with two tops waiting for a bottom — "
-            "showcasing high-impact wardrobe gap discovery."
+            "Dress-forward evening and studio wardrobe across three dresses, tailored outerwear, and "
+            "three footwear options, plus three tops waiting for a bottom to unlock separates."
         ),
         "default_occasion": "evening",
-        "accent_hint": "Dress-forward · Missing bottom",
+        "accent_hint": "Dress-forward editorial · Missing bottom",
     },
 ]
 
@@ -72,6 +72,20 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "nadia_top_blue_oxford.jpg",
         },
         {
+            "slug": "top_cream_knit",
+            "name": "Cream Ribbed Crewneck Sweater",
+            "category": "top",
+            "style_tags": ["smart_casual", "minimalist", "relaxed"],
+            "asset": "nadia_top_cream_knit.jpg",
+        },
+        {
+            "slug": "top_navy_silk_shirt",
+            "name": "Navy Silk Button-Down Blouse",
+            "category": "top",
+            "style_tags": ["tailored", "structured", "evening"],
+            "asset": "nadia_top_navy_silk_shirt.jpg",
+        },
+        {
             "slug": "bottom_black_trousers",
             "name": "Tailored Black Wool Trousers",
             "category": "bottom",
@@ -84,6 +98,20 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "category": "bottom",
             "style_tags": ["casual", "relaxed"],
             "asset": "nadia_bottom_indigo_jeans.jpg",
+        },
+        {
+            "slug": "bottom_sand_chinos",
+            "name": "Sand Pleated Wide Trousers",
+            "category": "bottom",
+            "style_tags": ["smart_casual", "tailored", "minimalist"],
+            "asset": "nadia_bottom_sand_chinos.jpg",
+        },
+        {
+            "slug": "dress_noir_column",
+            "name": "Minimalist Noir Column Midi Dress",
+            "category": "one_piece",
+            "style_tags": ["evening", "minimalist", "tailored"],
+            "asset": "layla_dress_noir_evening.jpg",
         },
         {
             "slug": "shoe_white_sneakers",
@@ -106,6 +134,13 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "style_tags": ["smart_casual", "structured", "tailored"],
             "asset": "nadia_bag_black_tote.jpg",
         },
+        {
+            "slug": "bag_minimal_crossbody",
+            "name": "Structured Minimalist Crossbody Bag",
+            "category": "bag",
+            "style_tags": ["evening", "minimalist", "structured"],
+            "asset": "layla_bag_saffiano_crossbody.jpg",
+        },
     ],
     "tariq_utility": [
         {
@@ -123,6 +158,20 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "tariq_top_striped_tee.jpg",
         },
         {
+            "slug": "top_chambray_shirt",
+            "name": "Indigo Chambray Work Shirt",
+            "category": "top",
+            "style_tags": ["casual", "relaxed", "smart_casual"],
+            "asset": "tariq_top_chambray_shirt.jpg",
+        },
+        {
+            "slug": "top_olive_polo",
+            "name": "Olive Piqué Polo Shirt",
+            "category": "top",
+            "style_tags": ["smart_casual", "casual", "minimalist"],
+            "asset": "tariq_top_olive_polo.jpg",
+        },
+        {
             "slug": "bottom_khaki_chinos",
             "name": "Tapered Khaki Cotton Chinos",
             "category": "bottom",
@@ -137,11 +186,25 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "tariq_bottom_crop_denim.jpg",
         },
         {
+            "slug": "bottom_charcoal_trousers",
+            "name": "Charcoal Twill Straight Trousers",
+            "category": "bottom",
+            "style_tags": ["tailored", "smart_casual", "structured"],
+            "asset": "tariq_bottom_charcoal_trousers.jpg",
+        },
+        {
             "slug": "outer_army_jacket",
             "name": "Olive Utility Button Jacket",
             "category": "outerwear",
             "style_tags": ["casual", "relaxed", "structured"],
             "asset": "tariq_outer_army_jacket.jpg",
+        },
+        {
+            "slug": "outer_denim_jacket",
+            "name": "Washed Indigo Denim Trucker Jacket",
+            "category": "outerwear",
+            "style_tags": ["casual", "relaxed"],
+            "asset": "tariq_outer_denim_jacket.jpg",
         },
         {
             "slug": "shoe_canvas_sneakers",
@@ -156,6 +219,13 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "category": "footwear",
             "style_tags": ["smart_casual", "structured"],
             "asset": "tariq_shoe_suede_boots.jpg",
+        },
+        {
+            "slug": "shoe_brown_derby",
+            "name": "Cognac Leather Derby Shoes",
+            "category": "footwear",
+            "style_tags": ["tailored", "smart_casual", "evening"],
+            "asset": "tariq_shoe_brown_derby.jpg",
         },
     ],
     "layla_editorial": [
@@ -174,11 +244,32 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "layla_top_black_cashmere.jpg",
         },
         {
+            "slug": "top_emerald_blouse",
+            "name": "Emerald Draped Silk Blouse",
+            "category": "top",
+            "style_tags": ["evening", "tailored", "smart_casual"],
+            "asset": "layla_top_emerald_blouse.jpg",
+        },
+        {
             "slug": "dress_emerald_midi",
             "name": "Forest Green Waisted Shirt Dress",
             "category": "one_piece",
-            "style_tags": ["evening", "smart_casual", "structured"],
+            "style_tags": ["casual", "smart_casual", "structured"],
             "asset": "layla_dress_emerald_midi.jpg",
+        },
+        {
+            "slug": "dress_noir_evening",
+            "name": "Black Draped Satin Midi Dress",
+            "category": "one_piece",
+            "style_tags": ["evening", "tailored", "minimalist"],
+            "asset": "layla_dress_noir_evening.jpg",
+        },
+        {
+            "slug": "dress_burgundy_wrap",
+            "name": "Burgundy Pleated Wrap Dress",
+            "category": "one_piece",
+            "style_tags": ["evening", "smart_casual", "structured"],
+            "asset": "layla_dress_burgundy_wrap.jpg",
         },
         {
             "slug": "outer_trench_coat",
@@ -188,6 +279,13 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "layla_outer_trench_coat.jpg",
         },
         {
+            "slug": "outer_black_blazer",
+            "name": "Tailored Black Double-Breasted Blazer",
+            "category": "outerwear",
+            "style_tags": ["tailored", "structured", "evening"],
+            "asset": "layla_outer_black_blazer.jpg",
+        },
+        {
             "slug": "shoe_heel_sandals",
             "name": "Black Leather Heel Sandals",
             "category": "footwear",
@@ -195,11 +293,32 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
             "asset": "layla_shoe_heel_sandals.jpg",
         },
         {
+            "slug": "shoe_black_loafers",
+            "name": "Black Slip-On Leather Loafers",
+            "category": "footwear",
+            "style_tags": ["smart_casual", "tailored", "minimalist"],
+            "asset": "nadia_shoe_black_loafers.jpg",
+        },
+        {
+            "slug": "shoe_white_sneakers",
+            "name": "Crisp White Canvas Low-Tops",
+            "category": "footwear",
+            "style_tags": ["casual", "relaxed", "minimalist"],
+            "asset": "layla_shoe_white_sneakers.jpg",
+        },
+        {
             "slug": "bag_saffiano_crossbody",
             "name": "Structured Leather Crossbody",
             "category": "bag",
             "style_tags": ["evening", "structured", "minimalist"],
             "asset": "layla_bag_saffiano_crossbody.jpg",
+        },
+        {
+            "slug": "bag_black_tote",
+            "name": "Structured Black Pebbled Tote",
+            "category": "bag",
+            "style_tags": ["smart_casual", "tailored", "structured"],
+            "asset": "nadia_bag_black_tote.jpg",
         },
     ],
 }

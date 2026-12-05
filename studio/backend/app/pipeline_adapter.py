@@ -633,8 +633,10 @@ class WardiqPipelineAdapter:
         *,
         saved_outfit_map: dict[str, str] | None = None,
         limit: int = 12,
+        view_mode: str = "model_rank",
     ) -> RecommendationResponse:
         """Generate ranked outfits and wardrobe gap+WUS suggestions via WARDIQ M3/M4 modules."""
+        resolved_view_mode = "more_variety" if view_mode == "more_variety" else "model_rank"
         saved_map = saved_outfit_map or {}
         item_by_id = {item["id"]: item for item in items}
         occasion_label = OCCASION_LABELS.get(occasion, occasion)
@@ -891,7 +893,8 @@ class WardiqPipelineAdapter:
             "bag": 4,
         }
 
-        ranked_outfits: list[RankedOutfitResponse] = []
+        pool_cap = max(limit * 6, 80) if resolved_view_mode == "more_variety" else limit
+        ranked_pool: list[RankedOutfitResponse] = []
         for entry in personalized:
             if entry["new_rank"] is None or entry["final_score"] is None:
                 continue
@@ -931,11 +934,14 @@ class WardiqPipelineAdapter:
                 key=lambda p: (slot_order.get(p["category"], 9), p["id"]),
             )
             saved_record_id = saved_map.get(oid)
+            model_rank_num = int(entry["new_rank"])
 
-            ranked_outfits.append(
+            ranked_pool.append(
                 RankedOutfitResponse(
                     outfit_id=oid,
-                    rank=int(entry["new_rank"]),
+                    rank=model_rank_num,
+                    model_rank=model_rank_num,
+                    display_rank=model_rank_num,
                     template_id=det["template_id"],
                     pieces=[
                         OutfitPiece(
@@ -981,8 +987,87 @@ class WardiqPipelineAdapter:
                     ),
                 )
             )
-            if len(ranked_outfits) >= limit:
+            if len(ranked_pool) >= pool_cap:
                 break
+
+        if resolved_view_mode == "more_variety" and len(ranked_pool) > 1:
+            selected: list[RankedOutfitResponse] = [ranked_pool[0]]
+            remaining: list[RankedOutfitResponse] = list(ranked_pool[1:])
+            piece_counts: dict[str, int] = {}
+            for p in ranked_pool[0].pieces:
+                piece_counts[p.id] = piece_counts.get(p.id, 0) + 1
+            selected_sets: list[set[str]] = [{p.id for p in ranked_pool[0].pieces}]
+
+            while remaining and len(selected) < limit:
+                best_idx = 0
+                best_key: tuple[float, int, str] | None = None
+                for idx, cand_outfit in enumerate(remaining):
+                    c_set = {p.id for p in cand_outfit.pieces}
+                    max_jacc = max(
+                        (len(c_set & s) / len(c_set | s)) if (c_set | s) else 0.0
+                        for s in selected_sets
+                    )
+                    avg_repeat = (
+                        sum(piece_counts.get(pid, 0) for pid in c_set) / len(c_set)
+                        if c_set
+                        else 0.0
+                    )
+                    # Studio-only display heuristic: balance untouched ML final score against garment repetition
+                    display_obj = float(cand_outfit.scores.final) - (0.16 * max_jacc) - (0.05 * avg_repeat)
+                    cand_key = (-display_obj, cand_outfit.rank, cand_outfit.outfit_id)
+                    if best_key is None or cand_key < best_key:
+                        best_key = cand_key
+                        best_idx = idx
+                picked = remaining.pop(best_idx)
+                selected.append(picked)
+                picked_set = {p.id for p in picked.pieces}
+                selected_sets.append(picked_set)
+                for pid in picked_set:
+                    piece_counts[pid] = piece_counts.get(pid, 0) + 1
+            ranked_outfits = selected
+        else:
+            ranked_outfits = ranked_pool[:limit]
+
+        # Annotate display_rank (preserving original ML rank) & repeated garments across earlier displayed cards
+        seen_piece_ids: set[str] = set()
+        for disp_idx, outfit in enumerate(ranked_outfits, start=1):
+            outfit.display_rank = disp_idx
+            outfit.repeated_garment_names = [
+                p.name for p in outfit.pieces if p.id in seen_piece_ids
+            ]
+            for p in outfit.pieces:
+                seen_piece_ids.add(p.id)
+
+        shown_sets = [{p.id for p in o.pieces} for o in ranked_outfits]
+        pair_shared: list[int] = []
+        pair_jacc: list[float] = []
+        for i in range(len(shown_sets)):
+            for j in range(i + 1, len(shown_sets)):
+                inter = len(shown_sets[i] & shown_sets[j])
+                union = len(shown_sets[i] | shown_sets[j])
+                pair_shared.append(inter)
+                pair_jacc.append(inter / union if union else 0.0)
+
+        variety_metrics = {
+            "unique_outfit_ids": len({o.outfit_id for o in ranked_outfits}),
+            "unique_garments_shown": len(seen_piece_ids),
+            "total_wardrobe_items": len(items),
+            "avg_shared_garments_per_pair": round(sum(pair_shared) / len(pair_shared), 2) if pair_shared else 0.0,
+            "avg_jaccard_overlap": round(sum(pair_jacc) / len(pair_jacc), 3) if pair_jacc else 0.0,
+        }
+
+        if resolved_view_mode == "more_variety":
+            display_mode_label = "More variety (Studio display order)"
+            display_mode_note = (
+                "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates to reduce repeated "
+                "garments across consecutive cards. Original ML model ranks and scores remain unchanged."
+            )
+        else:
+            display_mode_label = "WARDIQ Model Rank (M3/M4)"
+            display_mode_note = (
+                "Exact WARDIQ M4 rerank order (0.6 compatibility / 0.3 preference / 0.1 context, renormalized "
+                "when signals are null). High-scoring anchor garments may appear in multiple valid combinations."
+            )
 
         pipeline_summary = self._build_pipeline_summary(dominant_pair_mode=dominant_pair_mode)
         rerank_summary = {
@@ -1009,6 +1094,10 @@ class WardiqPipelineAdapter:
             missing_categories=[],
             pipeline_summary=pipeline_summary,
             rerank_summary=rerank_summary,
+            display_mode=resolved_view_mode,
+            display_mode_label=display_mode_label,
+            display_mode_note=display_mode_note,
+            variety_metrics=variety_metrics,
         )
 
     def _scoring_banner_label(self, pair_mode: str) -> str:
