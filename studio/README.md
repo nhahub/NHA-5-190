@@ -209,12 +209,12 @@ npm.cmd run test:e2e
 
 ---
 
-## 7. Short Live Demonstration Checklist
+## 7. Short Live Demonstration Checklist (5 Minutes)
 
-1. Start Studio via `powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1` (or Docker Compose) and confirm `http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":3}`.
-2. Open the app and launch an isolated **Try demo** profile (e.g., Nadia) — point out the temporary demo ribbon and that edits stay isolated from other visitors and registered accounts.
-3. Show **Recommendations**: highlight explicit `— No evidence` for missing preference (or context when a garment has no style tags), click **Like** / **Dislike** to show live rank movement and weight renormalization, and inspect the **Wardrobe Gap** card (synthetic category simulation + provisional WUS score).
-4. Open **Upload photo**: demonstrate rejection of a non-clothing photo (sky/pet/screenshot), then upload a garment photo, confirm its editable **Category**, and show it in **Wardrobe** with extracted CIE LAB swatches and filters.
-5. Open **Pipeline** (`GET /api/status`) to show honest status labels separating trained (provisional), rule-based, manual confirmation, demo fallback, and awaiting-artifact items.
-6. Sign in with an admin account created via `python -m app.cli create-admin` to demonstrate read-only user inspection, account disable/reactivate, and the **Audit Log**.
-7. Before presenting again, click **Reset demo** inside a demo session to restore the clean seeded copy.
+1. Start Studio via `powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1` (or the isolated single-port command in Section 2A) and confirm `http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":3}`.
+2. Open the app and launch an isolated **Try demo** profile (**Nadia** 12 items / missing outerwear, **Tariq** 12 items / missing bag + preloaded feedback, or **Layla** 13 items / 3 dresses + missing bottom) — point out that edits stay isolated from other visitors and registered accounts.
+3. Show **Recommendations**: toggle between **Model rank (WARDIQ M3/M4)** and **More variety (Studio display)** (pointing out preserved `Model rank #N` badges and repeated-garment callouts), select 2 looks and click **Compare side by side**, and click **Like** / **Dislike** to demonstrate live reranking with explicit `— No evidence` for missing signals.
+4. Click **Upload photo** (or the Wardrobe Gap CTA): use the **Sample-garment gallery** (e.g., *Tailored Wide-Leg Trousers* for Layla's Bottom gap — full provenance in `studio/ASSET_SOURCES.md`), watching it pass the normal server-side CLIP check and manual **Category** confirmation to unlock new outfits live.
+5. Click **Present** in the header to walk through the 5-step guided **Presentation Mode**, then press `Esc` / **Exit presentation** to return to the app.
+6. Open **Pipeline** (`GET /api/status`) to show honest status labels separating trained (provisional), rule-based, manual confirmation, demo fallback, and awaiting-artifact items.
+7. Optionally sign in through the normal login page with an administrator account promoted via `python -m app.cli create-admin` to show read-only inspection and the **Audit Log**, and use **Reset demo** (with confirmation) between runs.

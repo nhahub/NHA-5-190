@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, PhotoInspectionResponse } from "../types";
+import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption } from "../types";
 
 interface UploadGarmentModalProps {
   open: boolean;
@@ -49,6 +49,9 @@ export function UploadGarmentModal({
   const [category, setCategory] = useState("");
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [samples, setSamples] = useState<SampleGarmentOption[]>([]);
+  const [samplesLoading, setSamplesLoading] = useState(false);
+  const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
 
   const inspectSeqRef = useRef(0);
   const submittingRef = useRef(false);
@@ -69,8 +72,23 @@ export function UploadGarmentModal({
       setCategory("");
       setCategoryConfirmed(false);
       setSelectedTags([]);
+      setActiveSampleId(null);
       return;
     }
+    let cancelled = false;
+    setSamplesLoading(true);
+    api
+      .getUploadSamples()
+      .then((list) => {
+        if (!cancelled) setSamples(list);
+      })
+      .catch(() => {
+        if (!cancelled) setSamples([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSamplesLoading(false);
+      });
+
     const prevActive = document.activeElement as HTMLElement | null;
     closeBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
@@ -80,6 +98,7 @@ export function UploadGarmentModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
+      cancelled = true;
       window.removeEventListener("keydown", onKeyDown);
       prevActive?.focus();
     };
@@ -93,13 +112,13 @@ export function UploadGarmentModal({
 
   if (!open) return null;
 
-  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = event.target.files?.[0] || null;
+  const inspectPickedFile = async (picked: File | null, presetName?: string, sampleId?: string | null) => {
     const seq = ++inspectSeqRef.current;
     setError(null);
     setInspection(null);
     setCategory("");
     setCategoryConfirmed(false);
+    setActiveSampleId(sampleId ?? null);
 
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -113,7 +132,7 @@ export function UploadGarmentModal({
 
     const nextPreview = URL.createObjectURL(picked);
     setPreviewUrl(nextPreview);
-    setItemName(stemName(picked.name));
+    setItemName(presetName || stemName(picked.name));
 
     setInspecting(true);
     try {
@@ -132,6 +151,26 @@ export function UploadGarmentModal({
       if (seq === inspectSeqRef.current) {
         setInspecting(false);
       }
+    }
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0] || null;
+    await inspectPickedFile(picked, undefined, null);
+  };
+
+  const handleSelectSample = async (sample: SampleGarmentOption) => {
+    if (saving || submittingRef.current) return;
+    setError(null);
+    setActiveSampleId(sample.id);
+    setInspecting(true);
+    try {
+      const sampleFile = await api.fetchSampleImageFile(sample);
+      await inspectPickedFile(sampleFile, sample.name, sample.id);
+    } catch (err) {
+      setInspecting(false);
+      setActiveSampleId(null);
+      setError(err instanceof Error ? err.message : "Could not load sample garment image.");
     }
   };
 
@@ -235,9 +274,56 @@ export function UploadGarmentModal({
         )}
 
         <form onSubmit={handleSubmit}>
+          {(samples.length > 0 || samplesLoading) && (
+            <div className="field-group">
+              <span className="field-label">
+                Sample-garment gallery (runs through the normal server-side CLIP check &amp; category confirmation)
+              </span>
+              {samplesLoading ? (
+                <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>Loading sample garments…</div>
+              ) : (
+                <div className="sample-gallery-grid" role="group" aria-label="Curated sample garments">
+                  {samples.map((sample) => {
+                    const isSelected = activeSampleId === sample.id;
+                    const matchesHint = suggestedHintCategory === sample.suggested_category;
+                    return (
+                      <button
+                        key={sample.id}
+                        type="button"
+                        className={`sample-card-btn ${isSelected ? "selected" : ""} ${
+                          matchesHint ? "recommended-gap" : ""
+                        }`}
+                        disabled={saving || inspecting}
+                        aria-pressed={isSelected}
+                        onClick={() => handleSelectSample(sample)}
+                        title={sample.source_note}
+                      >
+                        <img src={sample.image_url} alt={sample.name} className="sample-card-thumb" />
+                        <div className="sample-card-meta">
+                          <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                            <span className="badge badge-demo" style={{ fontSize: 10, padding: "1px 6px" }}>
+                              Sample
+                            </span>
+                            {matchesHint && (
+                              <span className="badge badge-wardiq" style={{ fontSize: 10, padding: "1px 6px" }}>
+                                Fills gap
+                              </span>
+                            )}
+                          </div>
+                          <span className="sample-card-name">{sample.name}</span>
+                          <span className="sample-card-hint">{sample.hint}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="field-group">
             <label className="field-label" htmlFor="garment-photo-input">
-              Clothing photo
+              Or upload your own clothing photo
             </label>
             <div className="upload-dropzone">
               <ImagePlus size={22} style={{ color: "var(--green-800)", marginBottom: 6 }} />

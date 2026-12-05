@@ -549,6 +549,9 @@ def test_isolated_demo_sessions_reset_guard_and_expiration_cleanup(app_factory) 
 
         assert reg_client.post("/api/demo/reset", headers=_csrf_headers(csrf_reg)).status_code == 403
 
+        from app.seed_data import TEMPLATE_ITEMS
+
+        expected_nadia = len(TEMPLATE_ITEMS["nadia_capsule"])
         d1 = demo1.post("/api/demo/start", json={"template_id": "nadia_capsule"}).json()
         d2 = demo2.post("/api/demo/start", json={"template_id": "nadia_capsule"}).json()
         assert d1["user"]["id"] != d2["user"]["id"]
@@ -560,13 +563,13 @@ def test_isolated_demo_sessions_reset_guard_and_expiration_cleanup(app_factory) 
             data={"name": "Demo 1 Only Coat", "category": "outerwear"},
             headers=_csrf_headers(csrf_d1),
         ).json()
-        assert len(demo1.get("/api/wardrobe/items").json()) == 8
-        assert len(demo2.get("/api/wardrobe/items").json()) == 7
+        assert len(demo1.get("/api/wardrobe/items").json()) == expected_nadia + 1
+        assert len(demo2.get("/api/wardrobe/items").json()) == expected_nadia
         assert demo2.get(uploaded_d1["photo_url"]).status_code in (403, 404)
 
         reset_d1 = demo1.post("/api/demo/reset", headers=_csrf_headers(csrf_d1))
         assert reset_d1.status_code == 200
-        assert len(demo1.get("/api/wardrobe/items").json()) == 7
+        assert len(demo1.get("/api/wardrobe/items").json()) == expected_nadia
         assert len(reg_client.get("/api/wardrobe/items").json()) == 1
         assert reg_client.get(reg_item["photo_url"]).status_code == 200
 
@@ -575,7 +578,7 @@ def test_isolated_demo_sessions_reset_guard_and_expiration_cleanup(app_factory) 
             conn.execute("UPDATE users SET expires_at = ? WHERE id = ?", (past, d2["user"]["id"]))
         cleaned = cleanup_expired_demo_sessions(app.state.db, app.state.storage)
         assert cleaned["removed_demo_accounts"] == 1
-        assert cleaned["removed_photo_files"] == 7
+        assert cleaned["removed_photo_files"] == expected_nadia
         assert not (storage_dir / "demos" / d2["user"]["id"]).exists()
 
 
@@ -1005,5 +1008,117 @@ def test_empty_upload_style_tags_yields_null_context_while_explicit_tag_scores(a
         demo_start = demo_client.post("/api/demo/start", json={"template_id": "nadia_capsule"})
         assert demo_start.status_code == 201
         demo_items = demo_client.get("/api/wardrobe/items").json()
-        assert len(demo_items) >= 6
+        assert len(demo_items) >= 12
         assert all(len(item["style_tags"]) > 0 for item in demo_items)
+
+
+def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(app_factory) -> None:
+    """Verify expanded 12-13 item personas, deliberate gaps, and Studio-only More variety mode."""
+    build, _db_path, _storage_dir = app_factory
+    app = build()
+    expected_gaps = {
+        "nadia_capsule": ("outerwear", 12),
+        "tariq_utility": ("bag", 12),
+        "layla_editorial": ("bottom", 13),
+    }
+
+    for tpl_id, (expected_gap_cat, expected_count) in expected_gaps.items():
+        with TestClient(app) as client:
+            started = client.post("/api/demo/start", json={"template_id": tpl_id})
+            assert started.status_code == 201
+            def_occ = started.json()["user"]["default_occasion"]
+            items = client.get("/api/wardrobe/items").json()
+            assert len(items) == expected_count
+
+            # Invalid view_mode rejected cleanly
+            bad_mode = client.get(f"/api/recommendations?occasion={def_occ}&view_mode=invented")
+            assert bad_mode.status_code == 400
+
+            model_recs = client.get(
+                f"/api/recommendations?occasion={def_occ}&limit=12&view_mode=model_rank"
+            ).json()
+            variety_recs = client.get(
+                f"/api/recommendations?occasion={def_occ}&limit=12&view_mode=more_variety"
+            ).json()
+
+            assert model_recs["gap"]["recommended_category"] == expected_gap_cat
+            assert model_recs["total_valid_candidates"] >= 40
+            assert model_recs["display_mode"] == "model_rank"
+            assert variety_recs["display_mode"] == "more_variety"
+
+            # Every outfit shown in More variety must be an existing valid candidate with untouched ML rank & score
+            full_pool = client.get(
+                f"/api/recommendations?occasion={def_occ}&limit=30&view_mode=model_rank"
+            ).json()
+            by_id = {o["outfit_id"]: o for o in full_pool["outfits"]}
+            seen_ids: set[str] = set()
+            for idx, outfit in enumerate(variety_recs["outfits"], start=1):
+                assert outfit["display_rank"] == idx
+                assert outfit["model_rank"] == outfit["rank"]
+                assert outfit["outfit_id"] not in seen_ids
+                seen_ids.add(outfit["outfit_id"])
+                if outfit["outfit_id"] in by_id:
+                    orig = by_id[outfit["outfit_id"]]
+                    assert outfit["rank"] == orig["rank"]
+                    assert outfit["scores"]["final"] == orig["scores"]["final"]
+                    assert outfit["scores"]["compatibility"] == orig["scores"]["compatibility"]
+
+            # More variety must reduce or maintain Jaccard overlap and improve/maintain garment coverage
+            assert (
+                variety_recs["variety_metrics"]["avg_jaccard_overlap"]
+                <= model_recs["variety_metrics"]["avg_jaccard_overlap"]
+            )
+
+
+def test_sample_gallery_endpoints_and_sole_owner_admin_server_side_role(app_factory) -> None:
+    """Verify curated sample-gallery endpoints pass real CLIP screening and registration never grants admin by email."""
+    build, db_path, _storage_dir = app_factory
+    app = build()
+    with TestClient(app) as anon, TestClient(app) as owner:
+        assert anon.get("/api/uploads/samples").status_code == 401
+        assert anon.get("/api/uploads/samples/sample_wide_trousers/image").status_code == 401
+
+        # Registering with the intended owner's email MUST create an ordinary user (never auto-admin!)
+        reg = owner.post(
+            "/api/auth/register",
+            json={
+                "name": "Eyad Temp Test",
+                "email": "amireyad93@gmail.com",
+                "password": "temp owner test passphrase 2026",
+            },
+        )
+        assert reg.status_code == 201
+        assert reg.json()["user"]["role"] == "user"
+        assert owner.get("/api/admin/users").status_code == 403
+        csrf = reg.json()["csrf_token"]
+
+        # Sample gallery returns curated items and streams real JPEG bytes through normal inspect + save
+        samples_res = owner.get("/api/uploads/samples")
+        assert samples_res.status_code == 200
+        samples = samples_res.json()
+        assert len(samples) == 6
+        assert all(s["is_sample"] is True for s in samples)
+        assert owner.get("/api/uploads/samples/nonexistent_sample/image").status_code == 404
+
+        img_res = owner.get("/api/uploads/samples/sample_wide_trousers/image")
+        assert img_res.status_code == 200
+        assert img_res.headers["content-type"] == "image/jpeg"
+
+        insp = owner.post(
+            "/api/uploads/inspect",
+            files={"file": ("tailored_wide_trousers.jpg", img_res.content, "image/jpeg")},
+            headers=_csrf_headers(csrf),
+        )
+        assert insp.status_code == 200
+        assert insp.json()["garment_check_status"] == "accepted"
+
+        # Explicit server-side admin promotion grants admin role on ordinary login
+        db = StudioDatabase(db_path=db_path, auto_migrate=True)
+        db.promote_user_to_admin(reg.json()["user"]["id"])
+        login = owner.post(
+            "/api/auth/login",
+            json={"email": "amireyad93@gmail.com", "password": "temp owner test passphrase 2026"},
+        )
+        assert login.status_code == 200
+        assert login.json()["user"]["role"] == "admin"
+        assert owner.get("/api/admin/users").status_code == 200

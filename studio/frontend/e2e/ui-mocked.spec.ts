@@ -163,6 +163,37 @@ async function setupSignedInMocks(
   await page.route("**/api/media/**", (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
   );
+  await page.route("**/api/uploads/samples/*/image", (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: TINY_PNG })
+  );
+  await page.route("**/api/uploads/samples", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          id: "sample_camel_coat",
+          name: "Camel Tailored Wool Coat",
+          filename: "camel_tailored_coat.jpg",
+          suggested_category: "outerwear",
+          hint: "Fills Nadia's Outerwear gap",
+          source_note: "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+          image_url: "/api/uploads/samples/sample_camel_coat/image",
+          is_sample: true,
+        },
+        {
+          id: "sample_wide_trousers",
+          name: "Tailored Wide-Leg Trousers",
+          filename: "tailored_wide_trousers.jpg",
+          suggested_category: "bottom",
+          hint: "Fills Layla's Bottom gap",
+          source_note: "WARDIQ Studio sample fixture (studio/ASSET_SOURCES.md)",
+          image_url: "/api/uploads/samples/sample_wide_trousers/image",
+          is_sample: true,
+        },
+      ]),
+    })
+  );
   await page.route("**/api/metadata", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_METADATA) })
   );
@@ -489,7 +520,7 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await dialog.locator("#garment-photo-input").setInputFiles(samplePath);
     await expect(dialog.getByText(/Photo verified/i)).toBeVisible();
     await dialog.locator("#garment-category").selectOption("top");
-    await dialog.getByRole("button", { name: "tailored" }).click();
+    await dialog.getByRole("button", { name: "tailored", exact: true }).click();
     await dialog.getByRole("button", { name: "Save to wardrobe" }).click();
     await expect(dialog).toBeHidden();
     expect(uploadCalls).toBe(2);
@@ -996,5 +1027,126 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await expect(page.locator(".movement-banner")).toContainText("Liking Outfit #2 moved it UP 1 spot to #1.");
     await expect(cards.first()).toContainText("Charcoal Knit Look");
     await expect(cards.first().getByRole("button", { name: "Liked", exact: true })).toBeVisible();
+  });
+
+  test("More variety toggle, side-by-side outfit comparison, sample gallery upload flow, and presentation mode", async ({
+    page,
+  }) => {
+    const modelRecs = {
+      ...buildTwoOutfitRecs(
+        MOCK_USER.id,
+        { id: "cand_v1", pieceName: "Emerald Midi Dress", final: 0.84, feedback: null, pref: null },
+        { id: "cand_v2", pieceName: "Noir Satin Dress", final: 0.77, feedback: "like", pref: 1.0 }
+      ),
+      display_mode: "model_rank",
+      display_mode_label: "WARDIQ Model Rank (M3/M4)",
+      display_mode_note: "Exact WARDIQ M4 rerank order.",
+      variety_metrics: {
+        unique_outfit_ids: 2,
+        unique_garments_shown: 2,
+        total_wardrobe_items: 12,
+        avg_shared_garments_per_pair: 0,
+        avg_jaccard_overlap: 0,
+      },
+    };
+    const varietyRecs = {
+      ...modelRecs,
+      display_mode: "more_variety",
+      display_mode_label: "More variety (Studio display order)",
+      display_mode_note:
+        "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates. Original ML model ranks and scores remain unchanged.",
+      outfits: [
+        { ...modelRecs.outfits[0], rank: 1, model_rank: 1, display_rank: 1, repeated_garment_names: [] },
+        {
+          ...modelRecs.outfits[1],
+          rank: 5,
+          model_rank: 5,
+          display_rank: 2,
+          repeated_garment_names: ["Black Leather Heel Sandals"],
+        },
+      ],
+    };
+
+    await setupSignedInMocks(page, { recommendations: modelRecs });
+    await page.unroute("**/api/recommendations**");
+    await page.route("**/api/recommendations**", (route) => {
+      const url = new URL(route.request().url());
+      const mode = url.searchParams.get("view_mode");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mode === "more_variety" ? varietyRecs : modelRecs),
+      });
+    });
+
+    let sampleInspectCalls = 0;
+    await page.route("**/api/uploads/inspect", (route) => {
+      sampleInspectCalls += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          valid: true,
+          width: 448,
+          height: 600,
+          format: "JPEG",
+          size_bytes: 18000,
+          dominant_color_name: "Tan",
+          dominant_color_hex: "#c29b6c",
+          color_palette: [{ L: 65, a: 8, b: 22, proportion: 1, hex: "#c29b6c", name: "Tan" }],
+          color_extractor_version: "wardiq.color.v1",
+          garment_check_status: "accepted",
+          garment_confidence: 0.99,
+          garment_detector_model: "openai/clip-vit-base-patch32",
+          suggested_category: null,
+          prediction_confidence: null,
+          category_suggestion_source: "manual_only",
+          requires_manual_confirmation: true,
+        }),
+      });
+    });
+
+    await page.goto("/");
+
+    // 1. Toggle More variety -> preserves original Model rank #5 alongside Display #2 and explains repeated garments
+    await page.getByRole("button", { name: /More variety \(Studio display\)/i }).click();
+    await expect(page.getByText(/Studio-only display heuristic selecting from valid WARDIQ/i)).toBeVisible();
+    await expect(page.getByText("Display #2")).toBeVisible();
+    await expect(page.getByText("Model rank #5")).toBeVisible();
+    await expect(page.getByText(/Also appears in earlier looks:/i)).toBeVisible();
+
+    // 2. Side-by-side comparison of 2 outfits -> shows evidence-only differences & preserves No evidence
+    const cards = page.locator("article.outfit-card");
+    await cards.nth(0).getByRole("button", { name: "Compare" }).click();
+    await cards.nth(1).getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("button", { name: "Compare side by side" }).click();
+    const cmpDlg = page.getByRole("dialog");
+    await expect(cmpDlg.getByRole("heading", { name: /Compare Two Outfits/i })).toBeVisible();
+    await expect(cmpDlg.getByText(/Why these two outfits differ/i)).toBeVisible();
+    await expect(cmpDlg.getByText("— No evidence").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(cmpDlg).toBeHidden();
+
+    // 3. Sample-garment gallery inside Upload modal runs through normal inspect + manual confirmation
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    const upDlg = page.getByRole("dialog");
+    await expect(upDlg.getByText("Camel Tailored Wool Coat")).toBeVisible();
+    await upDlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible();
+    expect(sampleInspectCalls).toBe(1);
+    await expect(upDlg.getByRole("button", { name: "Save to wardrobe" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(upDlg).toBeHidden();
+
+    // 4. Presentation mode -> 5 guided steps + Escape exits back cleanly
+    await page.getByRole("button", { name: "Present" }).click();
+    const pres = page.getByRole("dialog", { name: /WARDIQ Studio · Presentation Mode/i });
+    await expect(pres).toBeVisible();
+    await pres.getByRole("button", { name: "Next step" }).click();
+    await expect(pres.getByText(/Ranked Outfits/i)).toBeVisible();
+    await pres.getByRole("button", { name: /5\. Pipeline Honesty/i }).click();
+    await expect(pres.getByText(/Transparent Pipeline & Model Status/i)).toBeVisible();
+    await pres.getByRole("button", { name: "Exit presentation" }).click();
+    await expect(pres).toBeHidden();
   });
 });

@@ -336,23 +336,82 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await dlg.getByRole("button", { name: "Save to wardrobe" }).click();
     await expect(dlg).toBeHidden();
 
-    // Visitor 1 has 8 items; Visitor 2 still has 7 and does not see Visitor 1's garment
-    await d1.getByRole("button", { name: /Wardrobe \(8\)/i }).click();
+    // Visitor 1 has 13 items; Visitor 2 still has 12 and does not see Visitor 1's garment
+    await d1.getByRole("button", { name: /Wardrobe \(13\)/i }).click();
     await expect(d1.getByRole("heading", { name: "Demo1 Private Coat" })).toBeVisible();
 
-    await d2.getByRole("button", { name: /Wardrobe \(7\)/i }).click();
+    await d2.getByRole("button", { name: /Wardrobe \(12\)/i }).click();
     await expect(d2.getByRole("heading", { name: "Demo1 Private Coat" })).toHaveCount(0);
 
-    // Visitor 1 clicks Reset demo -> restored cleanly to 7 items
+    // Visitor 1 clicks Reset demo -> restored cleanly to 12 items
     await d1.getByRole("button", { name: "Reset demo" }).click();
     const resetDlg = d1.getByRole("dialog");
     await expect(resetDlg).toBeVisible();
     await resetDlg.getByRole("button", { name: "Reset my demo" }).click();
     await expect(resetDlg).toBeHidden();
-    await expect(d1.getByRole("button", { name: /Wardrobe \(7\)/i })).toBeVisible();
+    await expect(d1.getByRole("button", { name: /Wardrobe \(12\)/i })).toBeVisible();
     await expect(d1.getByRole("heading", { name: "Demo1 Private Coat" })).toHaveCount(0);
 
     await demo1Ctx.close();
     await demo2Ctx.close();
+  });
+
+  test("5. Layla expanded editorial demo: More variety, outfit comparison, sample-garment gallery upload, and presentation mode", async ({
+    browser,
+  }) => {
+    const shotsDir = ensureScreenshotDir();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+
+    await page.goto(server.baseUrl);
+    await page.getByRole("button", { name: /Layla · Studio Editorial/i }).click();
+    await expect(page.getByText("Isolated Demo Session")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: /Wardrobe \(13\)/i })).toBeVisible();
+
+    // Switch to More variety (Studio display) and verify diverse outfits + preserved model rank badges
+    await page.getByRole("button", { name: /More variety \(Studio display\)/i }).click();
+    await expect(page.getByText(/Studio-only display heuristic/i)).toBeVisible();
+    await expect(page.getByText("Display #1", { exact: true })).toBeVisible();
+    await expect(page.locator("article.outfit-card")).toHaveCount(12);
+    await page.screenshot({ path: path.join(shotsDir, "08-layla-expanded-more-variety.png"), fullPage: true });
+
+    // Side-by-side comparison of 2 Layla outfits
+    const cards = page.locator("article.outfit-card");
+    await cards.nth(0).getByRole("button", { name: "Compare" }).click();
+    await cards.nth(1).getByRole("button", { name: "Compare" }).click();
+    await page.getByRole("button", { name: "Compare side by side" }).click();
+    const cmpDlg = page.getByRole("dialog");
+    await expect(cmpDlg.getByRole("heading", { name: /Compare Two Outfits/i })).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "10-outfit-comparison-modal.png") });
+    await page.keyboard.press("Escape");
+    await expect(cmpDlg).toBeHidden();
+
+    // Open Presentation Mode and capture screenshot
+    await page.getByRole("button", { name: "Present" }).click();
+    const pres = page.getByRole("dialog", { name: /WARDIQ Studio · Presentation Mode/i });
+    await expect(pres).toBeVisible();
+    await pres.getByRole("button", { name: /2\. Top Ranked Looks/i }).click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotsDir, "11-presentation-mode.png") });
+    await pres.getByRole("button", { name: "Exit presentation" }).click();
+    await expect(pres).toBeHidden();
+
+    // Open Upload modal via Wardrobe Gap CTA ("Upload Bottom photo") -> use Sample-Garment Gallery!
+    await page.getByRole("button", { name: /Upload Bottom photo/i }).click();
+    const upDlg = page.getByRole("dialog");
+    await expect(upDlg.getByText("Tailored Wide-Leg Trousers")).toBeVisible();
+    await upDlg.getByRole("button", { name: /Tailored Wide-Leg Trousers/i }).click();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible({ timeout: 45_000 });
+    await upDlg.locator("#garment-category").selectOption("bottom");
+    await page.screenshot({ path: path.join(shotsDir, "09-sample-garment-gallery.png") });
+    await upDlg.getByRole("button", { name: "Save to wardrobe" }).click();
+    await expect(upDlg).toBeHidden();
+
+    // Layla now has 14 garments and her separates templates unlock (+45 outfits!)
+    await expect(page.getByRole("button", { name: /Wardrobe \(14\)/i })).toBeVisible();
+    await expect(page.getByText(/Showing 12 of \d+ valid candidate combinations/i)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "12-layla-after-sample-bottom-upload.png") });
+
+    await ctx.close();
   });
 });

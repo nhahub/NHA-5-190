@@ -109,6 +109,17 @@ class GarmentUpdateRequest(BaseModel):
     style_tags: list[str] | None = None
 
 
+class SampleGarmentOption(BaseModel):
+    id: str
+    name: str
+    filename: str
+    suggested_category: str
+    hint: str
+    source_note: str
+    image_url: str
+    is_sample: bool = True
+
+
 class PhotoInspectionResponse(BaseModel):
     valid: bool
     width: int
@@ -166,6 +177,8 @@ class ScoreBreakdown(BaseModel):
 class RankedOutfitResponse(BaseModel):
     outfit_id: str
     rank: int
+    model_rank: int | None = None
+    display_rank: int | None = None
     template_id: str
     pieces: list[OutfitPiece]
     scores: ScoreBreakdown
@@ -174,6 +187,7 @@ class RankedOutfitResponse(BaseModel):
     saved_outfit_record_id: str | None = None
     pairwise: list[PairwiseBreakdown]
     explanation: str
+    repeated_garment_names: list[str] = Field(default_factory=list)
 
 
 class WardrobeGapSuggestion(BaseModel):
@@ -213,6 +227,10 @@ class RecommendationResponse(BaseModel):
     missing_categories: list[str] = Field(default_factory=list)
     pipeline_summary: dict[str, str]
     rerank_summary: dict[str, Any] | None = None
+    display_mode: Literal["model_rank", "more_variety"] = "model_rank"
+    display_mode_label: str = "WARDIQ Model Rank (M3/M4)"
+    display_mode_note: str | None = None
+    variety_metrics: dict[str, Any] | None = None
 
 
 class FeedbackRequest(BaseModel):
