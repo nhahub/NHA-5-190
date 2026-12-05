@@ -997,6 +997,28 @@ class StudioDatabase:
             )
         return results
 
+    def get_wear_statistics(self, user_id: str) -> dict[str, Any]:
+        """Lifetime counts are independent of the bounded recent-history response."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT outfit_id, item_ids_json, worn_date FROM wear_logs "
+                "WHERE user_id = ? ORDER BY worn_date DESC, created_at DESC, id DESC",
+                (user_id,),
+            ).fetchall()
+        counts: dict[str, int] = {}
+        last_worn: dict[str, str] = {}
+        today = utc_now().date().isoformat()
+        worn_today_id = None
+        for row in rows:
+            if row["worn_date"] == today and worn_today_id is None:
+                worn_today_id = row["outfit_id"]
+            for item_id in set(json.loads(row["item_ids_json"])):
+                counts[item_id] = counts.get(item_id, 0) + 1
+                if item_id not in last_worn:
+                    last_worn[item_id] = row["worn_date"]
+        return {"total_logs": len(rows), "wear_counts": counts,
+                "last_worn": last_worn, "worn_today_outfit_id": worn_today_id}
+
     def delete_wear_log(self, user_id: str, log_id: str) -> bool:
         with self.connect() as conn:
             cur = conn.execute(

@@ -7,6 +7,17 @@ Web application and project dashboard for **WARDIQ**, integrated into the team r
 - **Storage:** Configurable local directory (`studio/backend/data/uploads/`, gitignored, behind `PhotoStorage` protocol ready for Azure Blob Storage)
 - **Sample upload photos:** `studio/demo_upload_samples/`
 
+### Smart features
+
+- **Today's Outfit** chooses among valid WARDIQ candidates with Studio-only recent-wear, optional weather-tag and avoided-colour heuristics. Core ML scores stay unchanged.
+- **Wear Log** persists outfits and garment history. The response shows the latest 50 entries; total counts and garment statistics cover the full history.
+- **Style This Piece** filters valid outfits to a garment owned by the current user.
+- **Trip Planner** builds a packing capsule from the user's valid outfits. Changing trip inputs invalidates older pending results.
+- **Bulk Upload** processes images through normal garment screening and per-image confirmation; filename-based tag suggestions require explicit application.
+- **Style Quiz** stores optional profile choices and can be skipped. Existing accounts retain their login and preferences during schema-v4 migration.
+
+Weather controls are manual tag selections, not a live weather API. Untagged garments remain unknown; suggestions do not establish waterproofing or material properties. Profile choices do not retrain the model.
+
 ---
 
 ## 1. Setup & Migration (from repository root)
@@ -28,7 +39,7 @@ Set-Location ../..
 # 4. Copy example environment file (optional for local defaults)
 Copy-Item studio/.env.example studio/.env
 
-# 5. Apply versioned SQLite migrations (v1 -> v3)
+# 5. Apply versioned SQLite migrations (v1 -> v4)
 $env:PYTHONPATH = (Resolve-Path src).Path
 Set-Location studio/backend
 python -m app.cli migrate
@@ -133,7 +144,7 @@ docker compose exec -it studio python -m app.cli create-admin --email amireyad93
 
 ### Planned Post-Release Docker Smoke Checks
 
-1. **Health & Schema:** `GET http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":3}`.
+1. **Health & Schema:** `GET http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":4}`.
 2. **Sample Gallery & Upload Screening:** Sign in (or start a demo), open **Upload photo**, verify all 6 curated sample cards render from `/api/uploads/samples/{id}/image`, run a sample through real CLIP screening + manual category confirmation, and confirm a non-garment image is rejected (`422`).
 3. **Recommendations & Display Modes:** Switch occasions, toggle **Model rank (WARDIQ M3/M4)** vs **More variety (Studio display)**, compare 2 outfits, and verify Like/Dislike reranking persists.
 4. **Account Isolation & Admin Access:** Register two accounts, verify Account B cannot view Account A's wardrobe/media (`403`/`404`) and ordinary users receive `403` on `/api/admin/*`, then sign in as the CLI-promoted admin via the ordinary login form.
@@ -245,7 +256,7 @@ npm.cmd run test:e2e
 
 ## 7. Short Live Demonstration Checklist (5 Minutes)
 
-1. Start Studio via `powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1` (or the isolated single-port command in Section 2A) and confirm `http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":3}`.
+1. Start Studio via `powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1` (or the isolated single-port command in Section 2A) and confirm `http://127.0.0.1:8000/api/health` returns `{"status":"ok","schema_version":4}`.
 2. Open the app and launch an isolated **Try demo** profile (**Nadia** 12 items / missing outerwear, **Tariq** 12 items / missing bag + preloaded feedback, or **Layla** 13 items / 3 dresses + missing bottom) — point out that edits stay isolated from other visitors and registered accounts.
 3. Show **Recommendations**: toggle between **Model rank (WARDIQ M3/M4)** and **More variety (Studio display)** (pointing out preserved `Model rank #N` badges and repeated-garment callouts), select 2 looks and click **Compare side by side**, and click **Like** / **Dislike** to demonstrate live reranking with explicit `— No evidence` for missing signals.
 4. Click **Upload photo** (or the Wardrobe Gap CTA): use the **Sample-garment gallery** (e.g., *Tailored Wide-Leg Trousers* for Layla's Bottom gap — full provenance in `studio/ASSET_SOURCES.md`), watching it pass the normal server-side CLIP check and manual **Category** confirmation to unlock new outfits live.

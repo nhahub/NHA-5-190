@@ -846,6 +846,7 @@ export function App() {
 
         {activeTab === "recommendations" && (
           <RecommendationsView
+            key={`${user.id}:${user.demo_template_id ?? "registered"}:${occasion}`}
             ownerName={user.name}
             occasion={occasion}
             occasions={metadata.occasions}
@@ -871,7 +872,7 @@ export function App() {
                 if (renderSessionGen === sessionGenRef.current) setWearSummary(w);
               }).catch(() => {});
             }}
-            onNotify={showToast}
+            onNotify={(msg) => { if (renderSessionGen === sessionGenRef.current) showToast(msg); }}
             onOpenUpload={handleOpenUpload}
             onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode, anchorItem?.id ?? null)}
           />

@@ -1144,17 +1144,11 @@ def create_app(
     def get_my_wear_logs(auth: AuthContext = Depends(require_auth)) -> WearLogSummaryResponse:
         logs = db.list_wear_logs(auth.user["id"], limit=50)
         items = db.list_items(auth.user["id"])
-        today_iso = utc_now_iso()[:10]
-        worn_today_id = next((lg["outfit_id"] for lg in logs if lg["worn_date"] == today_iso), None)
+        lifetime = db.get_wear_statistics(auth.user["id"])
+        worn_today_id = lifetime["worn_today_outfit_id"]
         recent_ids = db.get_recent_worn_outfit_ids(auth.user["id"], within_days=3)
-
-        wear_counts: dict[str, int] = {}
-        last_worn: dict[str, str] = {}
-        for lg in logs:
-            for pid in lg["item_ids"]:
-                wear_counts[pid] = wear_counts.get(pid, 0) + 1
-                if pid not in last_worn or lg["worn_date"] > last_worn[pid]:
-                    last_worn[pid] = lg["worn_date"]
+        wear_counts = lifetime["wear_counts"]
+        last_worn = lifetime["last_worn"]
 
         stats = [
             WearStatsItem(
@@ -1175,7 +1169,7 @@ def create_app(
 
         return WearLogSummaryResponse(
             logs=[WearLogRecord(**lg) for lg in logs],
-            total_logs=len(logs),
+            total_logs=lifetime["total_logs"],
             worn_today_outfit_id=worn_today_id,
             recent_outfit_ids=recent_ids,
             most_worn=most_worn,
@@ -1208,7 +1202,7 @@ def create_app(
         if target is None:
             raise HTTPException(status_code=404, detail="Outfit not found in your current wardrobe combinations.")
 
-        worn_date = (payload.worn_date or utc_now_iso()[:10]).strip()[:10]
+        worn_date = payload.worn_date or utc_now_iso()[:10]
         created = db.create_wear_log(
             user_id=auth.user["id"],
             outfit_id=target.outfit_id,

@@ -1240,3 +1240,64 @@ def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -
         assert trip["total_packing_items"] >= 2
         assert trip["reuse_ratio"] >= 1.0
         assert len(trip["daily_plan"]) == 4
+
+
+def test_wear_dates_and_lifetime_statistics_are_not_truncated(app_factory) -> None:
+    build, db_path, _storage_dir = app_factory
+    app = build()
+    with TestClient(app) as client:
+        session = client.post("/api/demo/start", json={"template_id": "nadia_capsule"}).json()
+        user_id = session["user"]["id"]
+        headers = _csrf_headers(session["csrf_token"])
+        items = client.get("/api/wardrobe/items").json()
+        rec = client.get("/api/recommendations").json()["outfits"][0]
+        invalid = client.post("/api/wear-logs", json={
+            "outfit_id": rec["outfit_id"], "occasion": "smart_casual",
+            "worn_date": "2026-02-30garbage",
+        }, headers=headers)
+        assert invalid.status_code == 422
+        db = StudioDatabase(db_path=db_path, auto_migrate=True)
+        pieces = rec["pieces"]
+        recent_ids = {p["id"] for p in pieces}
+        old_item = next(item for item in items if item["id"] not in recent_ids)
+        db.create_wear_log(user_id=user_id, outfit_id="old_test_outfit",
+                           worn_date="2020-01-01", occasion="smart_casual",
+                           weather_condition=None, pieces=[old_item])
+        for _ in range(51):
+            db.create_wear_log(user_id=user_id, outfit_id=rec["outfit_id"],
+                               worn_date="2025-01-01", occasion="smart_casual",
+                               weather_condition=None, pieces=pieces)
+        result = client.get("/api/wear-logs").json()
+        assert len(result["logs"]) == 50
+        assert result["total_logs"] == 52
+        assert result["most_worn"][0]["wear_count"] == 51
+        assert result["never_worn_count"] == len(items) - len(recent_ids) - 1
+
+
+def test_schema_three_upgrade_preserves_existing_login_and_preferences(app_factory) -> None:
+    build, db_path, _storage_dir = app_factory
+    app = build()
+    with TestClient(app) as client:
+        original = _register_user(client, "Existing Account", "upgrade@example.com", "upgrade passphrase 2026")
+        user_id = original["user"]["id"]
+        client.patch("/api/account", json={"style_preferences": ["minimalist"]},
+                     headers=_csrf_headers(original["csrf_token"]))
+    db = StudioDatabase(db_path=db_path, auto_migrate=True)
+    before = db.get_user_by_id(user_id)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("DROP TABLE wear_logs")
+        conn.execute("ALTER TABLE users DROP COLUMN onboarding_completed")
+        conn.execute("ALTER TABLE users DROP COLUMN avoided_colors_json")
+        conn.execute("ALTER TABLE user_wardrobe_items DROP COLUMN season_tags_json")
+        conn.execute("DELETE FROM schema_migrations WHERE version = 4")
+    assert get_schema_version(db_path) == 3
+    upgraded = build()
+    assert get_schema_version(db_path) == 4
+    after = StudioDatabase(db_path=db_path).get_user_by_id(user_id)
+    assert after["password_hash"] == before["password_hash"]
+    assert after["style_preferences"] == ["minimalist"]
+    assert after["onboarding_completed"] is True
+    with TestClient(upgraded) as client:
+        res = client.post("/api/auth/login", json={"email": "upgrade@example.com", "password": "upgrade passphrase 2026"})
+        assert res.status_code == 200
+        assert res.json()["user"]["id"] == user_id

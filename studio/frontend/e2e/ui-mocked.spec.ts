@@ -2058,4 +2058,75 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await expect(upDlg).toBeHidden();
     expect(bulkUploads).toBe(2);
   });
+
+
+
+test("daily outfit ignores an old response after weather changes", async ({ page }) => {
+  const recs = buildTwoOutfitRecs(
+    MOCK_USER.id,
+    { id: "daily_old", pieceName: "Old Daily Look", final: 0.86, feedback: null, pref: null },
+    { id: "daily_current", pieceName: "Current Daily Look", final: 0.81, feedback: null, pref: null }
+  );
+  await setupSignedInMocks(page, { recommendations: recs });
+  let release!: () => void;
+  let began!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { began = resolve; });
+  let calls = 0;
+  await page.route("**/api/recommendations/today", async (route) => {
+    const old = ++calls === 1;
+    if (old) { began(); await gate; }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      outfit: recs.outfits[old ? 0 : 1], occasion: "smart_casual", occasion_label: "Smart Casual",
+      weather: old ? null : "warm", reason: old ? "Stale daily result" : "Current warm result",
+      weather_note: null, avoided_recent_count: 0, total_candidates: 2,
+      pool_exhausted: false, already_worn_today: false,
+    }) });
+  });
+  await page.goto("/");
+  const daily = page.getByRole("region", { name: "Generate today's outfit" });
+  await daily.getByRole("button", { name: "Generate Today's Outfit", exact: true }).click();
+  await started;
+  await daily.getByRole("button", { name: "Warm", exact: true }).click();
+  await daily.getByRole("button", { name: "Generate Today's Outfit", exact: true }).click();
+  await expect(daily.getByText("Current warm result", { exact: true })).toBeVisible();
+  const oldResponse = page.waitForResponse((r) => r.url().endsWith("/api/recommendations/today"));
+  release();
+  await oldResponse;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(daily.getByText("Current warm result", { exact: true })).toBeVisible();
+  await expect(daily.getByText("Stale daily result", { exact: true })).toHaveCount(0);
+});
+
+
+test("trip planner ignores a delayed response after trip length changes", async ({ page }) => {
+  await setupSignedInMocks(page);
+  let release!: () => void;
+  let began!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const started = new Promise<void>((resolve) => { began = resolve; });
+  let calls = 0;
+  await page.route("**/api/planner/trip", async (route) => {
+    const old = ++calls === 1;
+    if (old) { began(); await gate; }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      days: old ? 3 : 5, weather: null, packing_items: [], daily_plan: [],
+      total_packing_items: 0, total_outfits_planned: 0, reuse_ratio: 0,
+      coverage_note: old ? "Stale three-day plan" : "Current five-day plan", missing_note: null,
+    }) });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan Trip", exact: true }).click();
+  await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+  await started;
+  await page.getByRole("button", { name: "5 days", exact: true }).click();
+  await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+  await expect(page.getByText("Current five-day plan", { exact: true })).toBeVisible();
+  const oldResponse = page.waitForResponse((r) => r.url().endsWith("/api/planner/trip"));
+  release();
+  await oldResponse;
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByText("Current five-day plan", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stale three-day plan", { exact: true })).toHaveCount(0);
+});
 });

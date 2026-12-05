@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckSquare, Luggage, Sparkles, Square } from "lucide-react";
 import { api } from "../api";
 import type { CategoryMeta, OccasionMeta, TripPlanResponse, WeatherConditionMeta } from "../types";
@@ -39,6 +39,16 @@ export function TripPlannerView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const operationRef = useRef(0);
+  useEffect(() => {
+    operationRef.current += 1;
+    setPlan(null);
+    setPackedChecks({});
+    setError(null);
+    setLoading(false);
+    return () => { operationRef.current += 1; };
+  }, [days, selectedOccasions, weather]);
+
   const toggleOccasion = (occId: string) => {
     setSelectedOccasions((prev) => {
       if (prev.includes(occId)) {
@@ -49,6 +59,7 @@ export function TripPlannerView({
   };
 
   const handleBuild = async () => {
+    const op = ++operationRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -57,12 +68,14 @@ export function TripPlannerView({
         occasions: selectedOccasions,
         weather: weather || null,
       });
+      if (op !== operationRef.current) return;
       setPlan(res);
       setPackedChecks({});
     } catch (err) {
+      if (op !== operationRef.current) return;
       setError(err instanceof Error ? err.message : "Could not generate trip packing capsule.");
     } finally {
-      setLoading(false);
+      if (op === operationRef.current) setLoading(false);
     }
   };
 

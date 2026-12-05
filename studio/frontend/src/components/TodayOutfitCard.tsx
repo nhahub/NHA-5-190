@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   BookmarkCheck,
@@ -70,7 +70,19 @@ export function TodayOutfitCard({
   const [showHistory, setShowHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const operationRef = useRef(0);
+  useEffect(() => {
+    operationRef.current += 1;
+    setTodayResult(null);
+    setSeenIds([]);
+    setError(null);
+    setGenerating(false);
+    setLoggingWear(false);
+    return () => { operationRef.current += 1; };
+  }, [occasion, selectedWeather]);
+
   const handleGenerate = async (shuffle: boolean) => {
+    const op = ++operationRef.current;
     setGenerating(true);
     setError(null);
     const exclude = shuffle && todayResult?.outfit ? [...seenIds, todayResult.outfit.outfit_id] : [];
@@ -81,18 +93,21 @@ export function TodayOutfitCard({
         exclude_outfit_ids: exclude,
         avoid_recent_days: 3,
       });
+      if (op !== operationRef.current) return;
       setTodayResult(res);
       if (res.outfit) {
         setSeenIds(res.pool_exhausted ? [res.outfit.outfit_id] : [...exclude, res.outfit.outfit_id]);
       }
     } catch (err) {
+      if (op !== operationRef.current) return;
       setError(err instanceof Error ? err.message : "Could not generate today's outfit.");
     } finally {
-      setGenerating(false);
+      if (op === operationRef.current) setGenerating(false);
     }
   };
 
   const handleWearToday = async () => {
+    const op = operationRef.current;
     if (!todayResult?.outfit || loggingWear) return;
     setLoggingWear(true);
     setError(null);
@@ -102,22 +117,27 @@ export function TodayOutfitCard({
         occasion: todayResult.occasion,
         weather_condition: selectedWeather || null,
       });
+      if (op !== operationRef.current) return;
       setTodayResult((prev) => (prev ? { ...prev, already_worn_today: true } : prev));
       onWearLogged();
       onNotify("Logged as today's outfit — tomorrow's generator will avoid repeating it.");
     } catch (err) {
+      if (op !== operationRef.current) return;
       setError(err instanceof Error ? err.message : "Could not log today's outfit.");
     } finally {
-      setLoggingWear(false);
+      if (op === operationRef.current) setLoggingWear(false);
     }
   };
 
   const handleDeleteLog = async (logId: string) => {
+    const op = operationRef.current;
     try {
       await api.deleteWearLog(logId);
+      if (op !== operationRef.current) return;
       onWearLogged();
       onNotify("Removed wear log entry.");
     } catch (err) {
+      if (op !== operationRef.current) return;
       setError(err instanceof Error ? err.message : "Could not remove wear log entry.");
     }
   };

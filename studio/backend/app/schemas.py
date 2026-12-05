@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ColorSwatch(BaseModel):
@@ -281,6 +282,17 @@ class WearLogCreateRequest(BaseModel):
     weather_condition: str | None = None
     worn_date: str | None = None
     notes: str = Field(default="", max_length=240)
+
+    @field_validator("worn_date")
+    @classmethod
+    def validate_worn_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return date.fromisoformat(value.strip()).isoformat()
+        except ValueError as exc:
+            raise ValueError("Wear date must be a valid ISO calendar date.") from exc
+
 
 
 class WearLogRecord(BaseModel):
