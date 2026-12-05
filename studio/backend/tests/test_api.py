@@ -649,8 +649,8 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
     conn.close()
 
     applied = run_migrations(legacy_db)
-    assert len(applied) == 3
-    assert get_schema_version(legacy_db) == 3
+    assert len(applied) == 4
+    assert get_schema_version(legacy_db) == 4
     assert run_migrations(legacy_db) == []
 
     db = StudioDatabase(db_path=legacy_db, auto_migrate=False)
@@ -724,7 +724,7 @@ def test_wardiq_ml_pipeline_context_null_rerank_and_wus(app_factory) -> None:
         status_res = client.get("/api/status")
         assert status_res.status_code == 200
         status_json = status_res.json()
-        assert status_json["schema_version"] == 3
+        assert status_json["schema_version"] == 4
         cap_ids = {c["id"]: c["status"] for c in status_json["capabilities"]}
         assert cap_ids["m4_context"] == "connected_wardiq"
         assert cap_ids["m4_rerank"] == "connected_wardiq"
@@ -1122,3 +1122,121 @@ def test_sample_gallery_endpoints_and_sole_owner_admin_server_side_role(app_fact
         assert login.status_code == 200
         assert login.json()["user"]["role"] == "admin"
         assert owner.get("/api/admin/users").status_code == 200
+
+
+def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -> None:
+    """Verify all 4 smart feature pillars end-to-end against real WARDIQ M3/M4 modules."""
+    build, _db_path, _storage_dir = app_factory
+    app = build()
+    with TestClient(app) as reg_client, TestClient(app) as demo_client:
+        # Pillar 4: Newly registered user starts with onboarding_completed=False and saves Style Quiz
+        reg = _register_user(reg_client, "Quiz User", "quiz@example.com", "quiz user passphrase 2026")
+        assert reg["user"]["onboarding_completed"] is False
+        reg_csrf = reg["csrf_token"]
+
+        ob = reg_client.post(
+            "/api/account/onboarding",
+            json={
+                "default_occasion": "work_formal",
+                "preferred_occasions": ["work_formal", "smart_casual"],
+                "style_preferences": ["tailored", "minimalist"],
+                "avoided_colors": ["Yellow"],
+                "skipped": False,
+            },
+            headers=_csrf_headers(reg_csrf),
+        )
+        assert ob.status_code == 200, ob.text
+        ob_user = ob.json()
+        assert ob_user["onboarding_completed"] is True
+        assert ob_user["default_occasion"] == "work_formal"
+        assert ob_user["avoided_colors"] == ["Yellow"]
+
+        # Start Layla demo (13 garments with seeded season tags)
+        demo_start = demo_client.post("/api/demo/start", json={"template_id": "layla_editorial"})
+        assert demo_start.status_code == 201
+        demo_csrf = demo_start.json()["csrf_token"]
+
+        # Pillar 2a: Inspect returns heuristic name & style/season tag suggestions
+        insp = demo_client.post(
+            "/api/uploads/inspect",
+            files={"file": ("tailored_black_blazer.jpg", _seed_photo_bytes("layla_outer_black_blazer.jpg"), "image/jpeg")},
+            headers=_csrf_headers(demo_csrf),
+        )
+        assert insp.status_code == 200
+        insp_data = insp.json()
+        assert insp_data["suggested_name"]
+        assert "tailored" in insp_data["suggested_style_tags"]
+        assert "cool" in insp_data["suggested_season_tags"]
+
+        # Pillar 1: Generate Today's Outfit + Wear Log + No-Repeat Memory + Shuffle
+        today1 = demo_client.post(
+            "/api/recommendations/today",
+            json={"occasion": "evening", "weather": "cool"},
+            headers=_csrf_headers(demo_csrf),
+        )
+        assert today1.status_code == 200, today1.text
+        t1 = today1.json()
+        assert t1["outfit"] is not None
+        assert t1["weather"] == "cool"
+        assert t1["weather_note"] is not None
+        first_outfit_id = t1["outfit"]["outfit_id"]
+
+        wear_res = demo_client.post(
+            "/api/wear-logs",
+            json={"outfit_id": first_outfit_id, "occasion": "evening", "weather_condition": "cool"},
+            headers=_csrf_headers(demo_csrf),
+        )
+        assert wear_res.status_code == 201, wear_res.text
+        wear_id = wear_res.json()["id"]
+
+        summary_res = demo_client.get("/api/wear-logs")
+        assert summary_res.status_code == 200
+        summary = summary_res.json()
+        assert summary["total_logs"] == 1
+        assert summary["worn_today_outfit_id"] == first_outfit_id
+        assert len(summary["most_worn"]) >= 2
+
+        # Next generation skips the outfit worn today
+        today2 = demo_client.post(
+            "/api/recommendations/today",
+            json={"occasion": "evening", "weather": "cool", "avoid_recent_days": 3},
+            headers=_csrf_headers(demo_csrf),
+        )
+        assert today2.status_code == 200
+        t2 = today2.json()
+        assert t2["outfit"] is not None
+        assert t2["outfit"]["outfit_id"] != first_outfit_id
+        assert t2["avoided_recent_count"] >= 1
+
+        # Deleting wear log works
+        del_wear = demo_client.delete(f"/api/wear-logs/{wear_id}", headers=_csrf_headers(demo_csrf))
+        assert del_wear.status_code == 200
+
+        # Pillar 2b: Style This Piece (anchor_item_id filter + cross-user isolation)
+        demo_items = demo_client.get("/api/wardrobe/items").json()
+        dress_item = next(i for i in demo_items if i["category"] == "one_piece")
+        anchor_res = demo_client.get(f"/api/recommendations?occasion=evening&anchor_item_id={dress_item['id']}")
+        assert anchor_res.status_code == 200
+        anchor_data = anchor_res.json()
+        assert anchor_data["anchor_item_id"] == dress_item["id"]
+        assert len(anchor_data["outfits"]) >= 1
+        assert all(any(p["id"] == dress_item["id"] for p in o["pieces"]) for o in anchor_data["outfits"])
+        # Smarter gap color advice present
+        assert len(anchor_data["gap"]["recommended_colors"]) >= 1
+        assert anchor_data["gap"]["pairing_insight"]
+
+        # Another user cannot anchor on Layla's item
+        assert reg_client.get(f"/api/recommendations?anchor_item_id={dress_item['id']}").status_code == 404
+
+        # Pillar 3: Trip / Packing Capsule Planner
+        trip_res = demo_client.post(
+            "/api/planner/trip",
+            json={"days": 4, "occasions": ["evening", "smart_casual"], "weather": "cool"},
+            headers=_csrf_headers(demo_csrf),
+        )
+        assert trip_res.status_code == 200, trip_res.text
+        trip = trip_res.json()
+        assert trip["total_outfits_planned"] == 4
+        assert trip["total_packing_items"] >= 2
+        assert trip["reuse_ratio"] >= 1.0
+        assert len(trip["daily_plan"]) == 4

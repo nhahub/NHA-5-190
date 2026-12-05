@@ -414,6 +414,21 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await expect(page.getByText(/Showing 12 of \d+ valid candidate combinations/i)).toBeVisible();
     await page.screenshot({ path: path.join(shotsDir, "12-layla-after-sample-bottom-upload.png") });
 
+    // Generate Today's Outfit + Wear this today (live M3/M4 + SQLite wear_logs)
+    const todayCard = page.locator('div[aria-label="Generate today\'s outfit"]');
+    await todayCard.getByRole("button", { name: "Cool", exact: true }).click();
+    await todayCard.getByRole("button", { name: "Generate Today's Outfit" }).click();
+    await expect(todayCard.getByText(/Picked WARDIQ Model Rank/i)).toBeVisible({ timeout: 20_000 });
+    await todayCard.getByRole("button", { name: "Wear this today" }).click();
+    await expect(todayCard.getByRole("button", { name: /Worn today/i })).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "13-today-outfit-generator.png") });
+
+    // Trip / Packing Capsule Planner (live M3/M4 capsule)
+    await page.getByRole("button", { name: "Plan Trip" }).click();
+    await page.getByRole("button", { name: "Build Packing Capsule" }).click();
+    await expect(page.getByText(/Pack \d+ versatile piece/i)).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(shotsDir, "14-trip-packing-planner.png") });
+
     await ctx.close();
   });
 });

@@ -357,6 +357,23 @@ def _load_seed_asset(
     return result
 
 
+def _default_demo_season_tags(name: str, category: str) -> list[str]:
+    lower = name.lower()
+    if category == "outerwear" or any(k in lower for k in ("coat", "trench", "jacket", "blazer")):
+        if "trench" in lower or "utility" in lower:
+            return ["mild", "cool", "rainy"]
+        return ["mild", "cool"]
+    if any(k in lower for k in ("sweater", "knit", "cashmere", "wool", "boots")):
+        return ["cool", "rainy"] if "boots" in lower else ["mild", "cool"]
+    if any(k in lower for k in ("sandal", "tee", "polo", "shirt dress")):
+        return ["warm", "mild"]
+    if category == "bag":
+        return ["warm", "mild", "cool", "rainy"]
+    if category == "footwear":
+        return ["warm", "mild", "cool"]
+    return ["warm", "mild", "cool"]
+
+
 def populate_demo_wardrobe_for_user(
     db: StudioDatabase,
     storage: PhotoStorage,
@@ -394,6 +411,7 @@ def populate_demo_wardrobe_for_user(
                     "name": spec["name"],
                     "category": spec["category"],
                     "style_tags": list(spec["style_tags"]),
+                    "season_tags": list(spec.get("season_tags") or _default_demo_season_tags(spec["name"], spec["category"])),
                     "storage_key": storage_key,
                     "storage_backend": storage.backend_name,
                     "dominant_color_name": color_info["dominant_color_name"],

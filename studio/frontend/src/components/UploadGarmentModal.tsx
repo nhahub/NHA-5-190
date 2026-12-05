@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption } from "../types";
+import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption, WeatherConditionMeta } from "../types";
 
 interface UploadGarmentModalProps {
   open: boolean;
   ownerName: string;
   categories: CategoryMeta[];
   styleTags: string[];
+  weatherConditions?: WeatherConditionMeta[];
   suggestedHintCategory?: string | null;
   onClose: () => void;
   onSaved: (item: GarmentItem) => void;
 }
+
+const DEFAULT_SEASONS: WeatherConditionMeta[] = [
+  { id: "warm", label: "Warm", description: "Warm weather" },
+  { id: "mild", label: "Mild", description: "Mild weather" },
+  { id: "cool", label: "Cool", description: "Cool weather" },
+  { id: "rainy", label: "Rainy", description: "Rainy weather" },
+];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -34,11 +42,15 @@ export function UploadGarmentModal({
   ownerName,
   categories,
   styleTags,
+  weatherConditions = [],
   suggestedHintCategory,
   onClose,
   onSaved,
 }: UploadGarmentModalProps) {
   const [file, setFile] = useState<File | null>(null);
+  const [bulkQueue, setBulkQueue] = useState<File[]>([]);
+  const [bulkIndex, setBulkIndex] = useState(0);
+  const [bulkSavedCount, setBulkSavedCount] = useState(0);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [inspection, setInspection] = useState<PhotoInspectionResponse | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -49,6 +61,7 @@ export function UploadGarmentModal({
   const [category, setCategory] = useState("");
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [selectedSeasonTags, setSelectedSeasonTags] = useState<string[]>([]);
   const [samples, setSamples] = useState<SampleGarmentOption[]>([]);
   const [samplesLoading, setSamplesLoading] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
@@ -79,6 +92,9 @@ export function UploadGarmentModal({
         fileInputRef.current.value = "";
       }
       setFile(null);
+      setBulkQueue([]);
+      setBulkIndex(0);
+      setBulkSavedCount(0);
       setInspection(null);
       setInspecting(false);
       setSaving(false);
@@ -87,6 +103,7 @@ export function UploadGarmentModal({
       setCategory("");
       setCategoryConfirmed(false);
       setSelectedTags([]);
+      setSelectedSeasonTags([]);
       setActiveSampleId(null);
       return;
     }
@@ -182,9 +199,19 @@ export function UploadGarmentModal({
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     if (saving || submittingRef.current) return;
-    const picked = event.target.files?.[0] || null;
+    const pickedFiles = Array.from(event.target.files || []).slice(0, 10);
     const opSeq = ++operationSeqRef.current;
-    await runInspection(opSeq, picked, undefined, null);
+    if (pickedFiles.length > 1) {
+      setBulkQueue(pickedFiles);
+      setBulkIndex(0);
+      setBulkSavedCount(0);
+      await runInspection(opSeq, pickedFiles[0], undefined, null);
+    } else {
+      setBulkQueue([]);
+      setBulkIndex(0);
+      setBulkSavedCount(0);
+      await runInspection(opSeq, pickedFiles[0] || null, undefined, null);
+    }
   };
 
   const handleSelectSample = async (sample: SampleGarmentOption) => {
@@ -193,6 +220,9 @@ export function UploadGarmentModal({
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+    setBulkQueue([]);
+    setBulkIndex(0);
+    setBulkSavedCount(0);
     setError(null);
     setInspection(null);
     setFile(null);
@@ -250,9 +280,20 @@ export function UploadGarmentModal({
         name: itemName.trim(),
         category,
         styleTags: selectedTags,
+        seasonTags: selectedSeasonTags,
       });
       onSaved(saved);
-      onClose();
+      if (bulkQueue.length > 1 && bulkIndex + 1 < bulkQueue.length) {
+        const nextIdx = bulkIndex + 1;
+        setBulkIndex(nextIdx);
+        setBulkSavedCount((c) => c + 1);
+        setSelectedTags([]);
+        setSelectedSeasonTags([]);
+        const opSeq = ++operationSeqRef.current;
+        void runInspection(opSeq, bulkQueue[nextIdx], undefined, null);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save garment.");
     } finally {
@@ -368,22 +409,51 @@ export function UploadGarmentModal({
 
           <div className="field-group">
             <label className="field-label" htmlFor="garment-photo-input">
-              Or upload your own clothing photo
+              Or upload your own clothing photo(s) — select multiple for a fast queue (up to 10)
             </label>
             <div className="upload-dropzone">
               <ImagePlus size={22} style={{ color: "var(--green-800)", marginBottom: 6 }} />
               <div style={{ fontWeight: 600, marginBottom: 6 }}>
-                {file ? file.name : "Select one garment photo (JPEG, PNG, or WebP · max 8 MB)"}
+                {bulkQueue.length > 1
+                  ? `Queue: photo ${bulkIndex + 1} of ${bulkQueue.length} (${bulkSavedCount} saved) · ${file?.name ?? ""}`
+                  : file
+                  ? file.name
+                  : "Select one or more garment photos (JPEG, PNG, or WebP · max 8 MB each)"}
               </div>
               <input
                 ref={fileInputRef}
                 id="garment-photo-input"
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 onChange={handleFileChange}
                 disabled={saving}
               />
             </div>
+            {bulkQueue.length > 1 && (
+              <div className="alert-info" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span>
+                  <strong>Bulk Upload Queue:</strong> Confirming photo {bulkIndex + 1} of {bulkQueue.length} ({bulkSavedCount} saved).
+                </span>
+                {bulkIndex + 1 < bulkQueue.length && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={saving}
+                    onClick={() => {
+                      const nextIdx = bulkIndex + 1;
+                      setBulkIndex(nextIdx);
+                      setSelectedTags([]);
+                      setSelectedSeasonTags([]);
+                      const opSeq = ++operationSeqRef.current;
+                      void runInspection(opSeq, bulkQueue[nextIdx], undefined, null);
+                    }}
+                  >
+                    Skip photo
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {previewUrl && (
@@ -520,9 +590,32 @@ export function UploadGarmentModal({
           </div>
 
           <div className="field-group">
-            <span className="field-label">
-              Optional context tags (used by WARDIQ M4 ContextScorer; leave unselected for null / no evidence)
-            </span>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="field-label">
+                Optional context tags (used by WARDIQ M4 ContextScorer; leave unselected for null / no evidence)
+              </span>
+              {inspection &&
+                ((inspection.suggested_style_tags && inspection.suggested_style_tags.length > 0) ||
+                  (inspection.suggested_season_tags && inspection.suggested_season_tags.length > 0)) && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      if (inspection.suggested_style_tags) {
+                        setSelectedTags(inspection.suggested_style_tags.filter((t) => styleTags.includes(t)));
+                      }
+                      if (inspection.suggested_season_tags) {
+                        setSelectedSeasonTags(inspection.suggested_season_tags);
+                      }
+                      if (inspection.suggested_name && !activeSampleId) {
+                        setItemName(inspection.suggested_name);
+                      }
+                    }}
+                  >
+                    <Sparkles size={12} /> Apply suggested tags
+                  </button>
+                )}
+            </div>
             <div className="tag-toggle-grid">
               {styleTags.map((tag) => {
                 const selected = selectedTags.includes(tag);
@@ -535,6 +628,32 @@ export function UploadGarmentModal({
                     onClick={() => toggleTag(tag)}
                   >
                     {tag.replace("_", " ")}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="field-group">
+            <span className="field-label">
+              Optional season / weather tags (used by Today&apos;s Outfit &amp; Trip Planner)
+            </span>
+            <div className="tag-toggle-grid">
+              {(weatherConditions.length > 0 ? weatherConditions : DEFAULT_SEASONS).map((w) => {
+                const selected = selectedSeasonTags.includes(w.id);
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    className={`tag-toggle ${selected ? "selected" : ""}`}
+                    aria-pressed={selected}
+                    onClick={() =>
+                      setSelectedSeasonTags((prev) =>
+                        prev.includes(w.id) ? prev.filter((x) => x !== w.id) : [...prev, w.id]
+                      )
+                    }
+                  >
+                    {w.label}
                   </button>
                 );
               })}

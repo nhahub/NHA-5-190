@@ -14,6 +14,7 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  X,
 } from "lucide-react";
 import type {
   CategoryMeta,
@@ -21,8 +22,11 @@ import type {
   RankedOutfitResponse,
   RecommendationResponse,
   RecommendationViewMode,
+  WearLogSummaryResponse,
+  WeatherConditionMeta,
 } from "../types";
 import { OutfitCompareModal } from "./OutfitCompareModal";
+import { TodayOutfitCard } from "./TodayOutfitCard";
 
 export interface RankMovementSummary {
   triggeredOutfitId: string;
@@ -38,6 +42,10 @@ interface RecommendationsViewProps {
   occasion: string;
   occasions: OccasionMeta[];
   categories: CategoryMeta[];
+  weatherConditions?: WeatherConditionMeta[];
+  wearSummary?: WearLogSummaryResponse | null;
+  anchorItemId?: string | null;
+  anchorItemName?: string | null;
   data: RecommendationResponse | null;
   loading: boolean;
   error: string | null;
@@ -47,8 +55,11 @@ interface RecommendationsViewProps {
   movement: RankMovementSummary | null;
   onChangeOccasion: (occasion: string) => void;
   onChangeViewMode: (mode: RecommendationViewMode) => void;
+  onClearAnchor?: () => void;
   onFeedback: (outfitId: string, action: "like" | "dislike" | "clear") => void;
   onToggleSaveOutfit: (outfit: RankedOutfitResponse) => void;
+  onWearLogged?: () => void;
+  onNotify?: (msg: string) => void;
   onOpenUpload: (hintCategory?: string | null) => void;
   onRetry?: () => void;
 }
@@ -62,6 +73,10 @@ export function RecommendationsView({
   occasion,
   occasions,
   categories,
+  weatherConditions = [],
+  wearSummary = null,
+  anchorItemId = null,
+  anchorItemName = null,
   data,
   loading,
   error,
@@ -71,8 +86,11 @@ export function RecommendationsView({
   movement,
   onChangeOccasion,
   onChangeViewMode,
+  onClearAnchor,
   onFeedback,
   onToggleSaveOutfit,
+  onWearLogged,
+  onNotify,
   onOpenUpload,
   onRetry,
 }: RecommendationsViewProps) {
@@ -160,6 +178,38 @@ export function RecommendationsView({
           </div>
         </div>
       </div>
+
+      {!anchorItemId && (
+        <TodayOutfitCard
+          occasion={occasion}
+          occasionLabel={occasions.find((o) => o.id === occasion)?.label ?? occasion}
+          weatherConditions={weatherConditions}
+          categories={categories}
+          wearSummary={wearSummary}
+          savingOutfitId={savingOutfitId}
+          onToggleSaveOutfit={onToggleSaveOutfit}
+          onWearLogged={() => onWearLogged?.()}
+          onNotify={(msg) => onNotify?.(msg)}
+        />
+      )}
+
+      {anchorItemId && (
+        <div className="anchor-filter-banner" role="status">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Sparkles size={15} />
+            <strong>Styling around piece:</strong>{" "}
+            <span>{data?.anchor_item_name || anchorItemName || anchorItemId}</span>
+            <span style={{ fontSize: 12, opacity: 0.85 }}>
+              (showing only valid WARDIQ M3/M4 outfits containing this garment)
+            </span>
+          </div>
+          {onClearAnchor && (
+            <button type="button" className="btn btn-sm" onClick={onClearAnchor}>
+              <X size={13} /> Clear piece filter
+            </button>
+          )}
+        </div>
+      )}
 
       {data && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
@@ -604,6 +654,40 @@ export function RecommendationsView({
 
             <h2 className="gap-headline">{data.gap.headline}</h2>
             <p className="gap-copy">{data.gap.plain_explanation}</p>
+
+            {data.gap.pairing_insight && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: "9px 11px",
+                  borderRadius: 10,
+                  background: "rgba(255,255,255,0.1)",
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>Best colors to look for</div>
+                {data.gap.recommended_colors && data.gap.recommended_colors.length > 0 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 5 }}>
+                    {data.gap.recommended_colors.map((c) => (
+                      <span
+                        key={c}
+                        className="badge"
+                        style={{
+                          background: "rgba(255,255,255,0.18)",
+                          color: "#ffffff",
+                          borderColor: "rgba(255,255,255,0.28)",
+                          fontSize: 11,
+                        }}
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div style={{ opacity: 0.9 }}>{data.gap.pairing_insight}</div>
+              </div>
+            )}
 
             <div className="gap-stats-row tabular">
               <div className="gap-stat">

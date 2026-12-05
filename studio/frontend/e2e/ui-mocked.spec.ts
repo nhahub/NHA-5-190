@@ -219,6 +219,21 @@ async function setupSignedInMocks(
   await page.route("**/api/saved-outfits", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: "[]" })
   );
+  await page.route("**/api/wear-logs", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        logs: [],
+        total_logs: 0,
+        worn_today_outfit_id: null,
+        recent_outfit_ids: [],
+        most_worn: [],
+        never_worn_count: overrides.items?.length ?? 0,
+        total_wardrobe_items: overrides.items?.length ?? 0,
+      }),
+    })
+  );
   await page.route("**/api/status", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_STATUS) })
   );
@@ -1739,5 +1754,308 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await page.locator("article.outfit-card").first().getByRole("button", { name: "Like", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
     await expect(page.getByText(/Your session has expired/i)).toBeVisible();
+  });
+
+  test("smart features: Style Quiz onboarding, Today's Outfit + Wear Log, Style This Piece, Trip Planner, and Bulk Upload Queue", async ({
+    page,
+  }) => {
+    let onboardingDone = false;
+    let loggedToday = false;
+    let todayCallCount = 0;
+
+    const mockItems = [
+      {
+        id: "item_dress_1",
+        user_id: MOCK_USER.id,
+        name: "Noir Satin Midi Dress",
+        category: "one_piece",
+        style_tags: ["evening"],
+        season_tags: ["mild", "cool"],
+        photo_url: "/api/media/item_dress_1",
+        dominant_color_name: "Black",
+        dominant_color_hex: "#1c1c1e",
+        color_palette: [{ L: 15, a: 0, b: 0, proportion: 1, hex: "#1c1c1e", name: "Black" }],
+        color_extractor_version: "wardiq.color.v1",
+        category_source: "manual_confirmed",
+        predicted_category: null,
+        prediction_confidence: null,
+        width: 448,
+        height: 600,
+        created_at: "2026-12-05T10:00:00+00:00",
+        updated_at: "2026-12-05T10:00:00+00:00",
+      },
+      {
+        id: "item_shoe_1",
+        user_id: MOCK_USER.id,
+        name: "Black Leather Loafers",
+        category: "footwear",
+        style_tags: ["smart_casual"],
+        season_tags: ["cool", "rainy"],
+        photo_url: "/api/media/item_shoe_1",
+        dominant_color_name: "Black",
+        dominant_color_hex: "#1c1c1e",
+        color_palette: [{ L: 15, a: 0, b: 0, proportion: 1, hex: "#1c1c1e", name: "Black" }],
+        color_extractor_version: "wardiq.color.v1",
+        category_source: "manual_confirmed",
+        predicted_category: null,
+        prediction_confidence: null,
+        width: 448,
+        height: 600,
+        created_at: "2026-12-05T10:01:00+00:00",
+        updated_at: "2026-12-05T10:01:00+00:00",
+      },
+    ];
+
+    const recs = buildTwoOutfitRecs(
+      MOCK_USER.id,
+      { id: "cand_t1", pieceName: "Noir Satin Midi Dress", final: 0.86, feedback: null, pref: null },
+      { id: "cand_t2", pieceName: "Burgundy Wrap Dress", final: 0.81, feedback: null, pref: null }
+    );
+
+    await setupSignedInMocks(page, { items: mockItems, recommendations: recs });
+    await page.unroute("**/api/auth/me");
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          user: { ...MOCK_USER, wardrobe_count: mockItems.length, onboarding_completed: onboardingDone },
+          csrf_token: "mock-csrf-token",
+          session_expires_at: "2026-12-12T10:00:00+00:00",
+        }),
+      })
+    );
+    await page.route("**/api/account/onboarding", (route) => {
+      onboardingDone = true;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...MOCK_USER,
+          wardrobe_count: mockItems.length,
+          default_occasion: "work_formal",
+          onboarding_completed: true,
+          avoided_colors: ["Yellow"],
+        }),
+      });
+    });
+    await page.route("**/api/recommendations/today", (route) => {
+      todayCallCount += 1;
+      const outfit = todayCallCount === 1 ? recs.outfits[0] : recs.outfits[1];
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          outfit,
+          occasion: "work_formal",
+          occasion_label: "Work / Tailored",
+          weather: "cool",
+          reason: `Picked WARDIQ Model Rank #${outfit.rank} (86%) · 100% cool weather tag match.`,
+          weather_note: "Prioritizing garments tagged for Cool weather (2/2 items tagged).",
+          avoided_recent_count: loggedToday ? 1 : 0,
+          total_candidates: 2,
+          pool_exhausted: false,
+          already_worn_today: false,
+        }),
+      });
+    });
+    await page.unroute("**/api/wear-logs");
+    await page.route("**/api/wear-logs", (route) => {
+      if (route.request().method() === "POST") {
+        loggedToday = true;
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "wear_1",
+            user_id: MOCK_USER.id,
+            outfit_id: "cand_t1",
+            worn_date: "2026-12-05",
+            occasion: "work_formal",
+            weather_condition: "cool",
+            item_ids: ["item_dress_1"],
+            pieces: recs.outfits[0].pieces,
+            notes: "",
+            created_at: "2026-12-05T10:00:00+00:00",
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          logs: loggedToday
+            ? [
+                {
+                  id: "wear_1",
+                  user_id: MOCK_USER.id,
+                  outfit_id: "cand_t1",
+                  worn_date: "2026-12-05",
+                  occasion: "work_formal",
+                  weather_condition: "cool",
+                  item_ids: ["item_dress_1"],
+                  pieces: recs.outfits[0].pieces,
+                  notes: "",
+                  created_at: "2026-12-05T10:00:00+00:00",
+                },
+              ]
+            : [],
+          total_logs: loggedToday ? 1 : 0,
+          worn_today_outfit_id: loggedToday ? "cand_t1" : null,
+          recent_outfit_ids: loggedToday ? ["cand_t1"] : [],
+          most_worn: loggedToday
+            ? [{ item_id: "item_dress_1", name: "Noir Satin Midi Dress", category: "one_piece", photo_url: "/api/media/item_dress_1", wear_count: 1, last_worn_date: "2026-12-05" }]
+            : [],
+          never_worn_count: loggedToday ? 1 : 2,
+          total_wardrobe_items: 2,
+        }),
+      });
+    });
+    await page.unroute("**/api/recommendations**");
+    await page.route("**/api/recommendations**", (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/today")) {
+        todayCallCount += 1;
+        const outfit = todayCallCount === 1 ? recs.outfits[0] : recs.outfits[1];
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            outfit,
+            occasion: "work_formal",
+            occasion_label: "Work / Tailored",
+            weather: "cool",
+            reason: `Picked WARDIQ Model Rank #${outfit.rank} (86%) · 100% cool weather tag match.`,
+            weather_note: "Prioritizing garments tagged for Cool weather (2/2 items tagged).",
+            avoided_recent_count: loggedToday ? 1 : 0,
+            total_candidates: 2,
+            pool_exhausted: false,
+            already_worn_today: false,
+          }),
+        });
+      }
+      const anchor = url.searchParams.get("anchor_item_id");
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...recs,
+          anchor_item_id: anchor,
+          anchor_item_name: anchor ? "Noir Satin Midi Dress" : null,
+        }),
+      });
+    });
+    await page.route("**/api/planner/trip", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          days: 3,
+          weather: "cool",
+          packing_items: mockItems,
+          daily_plan: [
+            { day: 1, occasion: "work_formal", occasion_label: "Work / Tailored", outfit: recs.outfits[0] },
+            { day: 2, occasion: "casual", occasion_label: "Casual", outfit: recs.outfits[1] },
+            { day: 3, occasion: "work_formal", occasion_label: "Work / Tailored", outfit: recs.outfits[0] },
+          ],
+          total_packing_items: 2,
+          total_outfits_planned: 3,
+          reuse_ratio: 1.5,
+          coverage_note: "Pack 2 versatile pieces for 3 days (2 distinct outfits, 1.5× average piece reuse).",
+          missing_note: null,
+        }),
+      })
+    );
+    await page.route("**/api/uploads/inspect", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          valid: true,
+          width: 448,
+          height: 600,
+          format: "PNG",
+          size_bytes: 1400,
+          dominant_color_name: "Black",
+          dominant_color_hex: "#1c1c1e",
+          color_palette: [{ L: 15, a: 0, b: 0, proportion: 1, hex: "#1c1c1e", name: "Black" }],
+          color_extractor_version: "wardiq.color.v1",
+          garment_check_status: "accepted",
+          garment_confidence: 0.98,
+          garment_detector_model: "openai/clip-vit-base-patch32",
+          suggested_category: null,
+          prediction_confidence: null,
+          category_suggestion_source: "manual_only",
+          requires_manual_confirmation: true,
+          suggested_name: "Black Tailored Blazer",
+          suggested_style_tags: ["tailored", "smart_casual"],
+          suggested_season_tags: ["mild", "cool"],
+          suggestion_note: "Heuristic suggestion from filename and CIE LAB color.",
+        }),
+      })
+    );
+    let bulkUploads = 0;
+    await page.route("**/api/wardrobe/items", (route) => {
+      if (route.request().method() === "POST") {
+        bulkUploads += 1;
+        return route.fulfill({
+          status: 201,
+          contentType: "application/json",
+          body: JSON.stringify({ ...mockItems[0], id: `item_bulk_${bulkUploads}`, name: `Bulk Item ${bulkUploads}` }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(mockItems) });
+    });
+
+    await page.goto("/");
+
+    // 1. Pillar 4: Quick Style Quiz appears for new user and saves
+    const quiz = page.locator('section[aria-label="Quick style quiz"]');
+    await expect(quiz).toBeVisible();
+    await quiz.getByRole("button", { name: "Save style profile" }).click();
+    await expect(quiz).toBeHidden();
+
+    // 2. Pillar 1: Today's Outfit Generator + Wear Log + Shuffle
+    const todaySection = page.locator('div[aria-label="Generate today\'s outfit"]');
+    await todaySection.getByRole("button", { name: "Cool", exact: true }).click();
+    await todaySection.getByRole("button", { name: "Generate Today's Outfit" }).click();
+    await expect(todaySection.getByText(/Picked WARDIQ Model Rank #1/i)).toBeVisible();
+    await todaySection.getByRole("button", { name: "Wear this today" }).click();
+    await expect(todaySection.getByRole("button", { name: /Worn today/i })).toBeVisible();
+    await todaySection.getByRole("button", { name: "Shuffle another" }).click();
+    await expect(todaySection.getByText(/Picked WARDIQ Model Rank #2/i)).toBeVisible();
+
+    // 3. Pillar 2: Style This Piece from Wardrobe
+    await page.getByRole("button", { name: /Wardrobe/i }).click();
+    await page.getByRole("button", { name: "Style this piece" }).first().click();
+    await expect(page.getByText(/Styling around piece:/i)).toBeVisible();
+    await page.getByRole("button", { name: /Clear piece filter/i }).click();
+    await expect(page.getByText(/Styling around piece:/i)).toHaveCount(0);
+
+    // 4. Pillar 3: Trip Packing Capsule Planner
+    await page.getByRole("button", { name: "Plan Trip" }).click();
+    await page.getByRole("button", { name: "Build Packing Capsule" }).click();
+    await expect(page.getByText(/Pack 2 versatile pieces for 3 days/i)).toBeVisible();
+    await expect(page.getByText("Day 1", { exact: true })).toBeVisible();
+
+    // 5. Pillar 2: Bulk Upload Queue (2 files) + Apply suggested tags
+    await page.getByRole("button", { name: "Upload photo" }).click();
+    const upDlg = page.getByRole("dialog");
+    await upDlg.locator("#garment-photo-input").setInputFiles([
+      { name: "blazer_1.png", mimeType: "image/png", buffer: TINY_PNG },
+      { name: "blazer_2.png", mimeType: "image/png", buffer: TINY_PNG },
+    ]);
+    await expect(upDlg.getByText(/Bulk Upload Queue:/i)).toBeVisible();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible();
+    await upDlg.getByRole("button", { name: /Apply suggested tags/i }).click();
+    await upDlg.locator("#garment-category").selectOption("outerwear");
+    await upDlg.getByRole("button", { name: "Save to wardrobe" }).click();
+    // Advances to photo 2 of 2 automatically!
+    await expect(upDlg.getByText(/Confirming photo 2 of 2/i)).toBeVisible();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible();
+    await upDlg.locator("#garment-category").selectOption("outerwear");
+    await upDlg.getByRole("button", { name: "Save to wardrobe" }).click();
+    await expect(upDlg).toBeHidden();
+    expect(bulkUploads).toBe(2);
   });
 });

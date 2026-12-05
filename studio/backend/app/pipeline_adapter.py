@@ -55,12 +55,16 @@ from app.garment_detector import (
 from app.image_service import name_lab_color, pick_primary_garment_swatch, rgb_to_hex
 from app.schemas import (
     CapabilityStatusItem,
+    GarmentItem,
     OutfitPiece,
     PairwiseBreakdown,
     ProjectStatusResponse,
     RankedOutfitResponse,
     RecommendationResponse,
     ScoreBreakdown,
+    TodayOutfitResponse,
+    TripDayPlan,
+    TripPlanResponse,
     WardrobeGapSuggestion,
 )
 
@@ -319,6 +323,61 @@ class WardiqPipelineAdapter:
             "dominant_color_name": primary["name"],
             "dominant_color_hex": primary["hex"],
             "color_extractor_version": str(raw["extractor_version"]),
+        }
+
+    def suggest_upload_metadata(
+        self,
+        *,
+        filename: str,
+        dominant_color_name: str,
+        suggested_category: str | None = None,
+    ) -> dict[str, Any]:
+        """Deterministic heuristic name & tag suggestions from filename and CIE LAB color."""
+        import re
+
+        stem = Path(filename or "garment").stem
+        cleaned = re.sub(r"[_-]+", " ", stem)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if not cleaned or re.fullmatch(r"(img|dsc|pxl|photo|image|screenshot|wa)\s*\d*", cleaned, re.IGNORECASE):
+            cat_label = CATEGORY_LABELS.get(suggested_category or "", "Garment")
+            suggested_name = f"{dominant_color_name} {cat_label}".strip()[:60]
+        else:
+            titled = " ".join(w.capitalize() for w in cleaned.split())
+            if dominant_color_name and dominant_color_name.lower() not in titled.lower():
+                suggested_name = f"{dominant_color_name} {titled}"[:60]
+            else:
+                suggested_name = titled[:60]
+
+        lower = f"{cleaned} {suggested_category or ''}".lower()
+        style_tags: list[str] = []
+        if any(k in lower for k in ("blazer", "trouser", "suit", "oxford", "blouse", "derby", "loafer", "tailored", "coat", "trench")):
+            style_tags.extend(["smart_casual", "tailored"])
+        if any(k in lower for k in ("dress", "satin", "silk", "heel", "gown", "evening", "wrap")):
+            style_tags.append("evening")
+        if any(k in lower for k in ("tee", "t-shirt", "jean", "denim", "sneaker", "hoodie", "polo", "chino", "casual")):
+            style_tags.extend(["casual", "relaxed"])
+        if not style_tags:
+            style_tags = ["casual", "smart_casual"]
+        style_tags = sorted(set(style_tags))
+
+        season_tags: list[str] = []
+        if any(k in lower for k in ("coat", "trench", "jacket", "sweater", "knit", "wool", "boot")):
+            season_tags.extend(["mild", "cool"])
+            if any(k in lower for k in ("trench", "boot", "jacket", "rain")):
+                season_tags.append("rainy")
+        elif any(k in lower for k in ("sandal", "short", "linen", "tee", "tank")):
+            season_tags.extend(["warm", "mild"])
+        else:
+            season_tags.extend(["warm", "mild", "cool"])
+        season_tags = sorted(set(season_tags))
+
+        return {
+            "suggested_name": suggested_name,
+            "suggested_style_tags": style_tags,
+            "suggested_season_tags": season_tags,
+            "suggestion_note": (
+                "Heuristic suggestion from filename and CIE LAB color — confirm or adjust tags before saving."
+            ),
         }
 
     def suggest_category(self, image: Image.Image, item_id: str) -> dict[str, Any]:
@@ -634,12 +693,16 @@ class WardiqPipelineAdapter:
         saved_outfit_map: dict[str, str] | None = None,
         limit: int = 12,
         view_mode: str = "model_rank",
+        anchor_item_id: str | None = None,
     ) -> RecommendationResponse:
         """Generate ranked outfits and wardrobe gap+WUS suggestions via WARDIQ M3/M4 modules."""
         resolved_view_mode = "more_variety" if view_mode == "more_variety" else "model_rank"
         saved_map = saved_outfit_map or {}
         item_by_id = {item["id"]: item for item in items}
         occasion_label = OCCASION_LABELS.get(occasion, occasion)
+        anchor_item = item_by_id.get(anchor_item_id) if anchor_item_id else None
+        resolved_anchor_id = anchor_item["id"] if anchor_item else None
+        resolved_anchor_name = anchor_item["name"] if anchor_item else None
 
         candidate_items = [
             CandidateItem(
@@ -893,13 +956,15 @@ class WardiqPipelineAdapter:
             "bag": 4,
         }
 
-        pool_cap = max(limit * 6, 80) if resolved_view_mode == "more_variety" else limit
+        pool_cap = max(limit * 6, 80) if (resolved_view_mode == "more_variety" or resolved_anchor_id) else limit
         ranked_pool: list[RankedOutfitResponse] = []
         for entry in personalized:
             if entry["new_rank"] is None or entry["final_score"] is None:
                 continue
             oid = entry["original"]["outfit_id"]
             det = candidate_details[oid]
+            if resolved_anchor_id and resolved_anchor_id not in [p["id"] for p in det["pieces_raw"]]:
+                continue
             compatibility = round(float(entry["original"]["ocs"] or 0.0), 4)
             context_val = entry["context_score"]
             preference = round(float(entry["preference_score"]), 4) if entry["preference_score"] is not None else None
@@ -1098,6 +1163,245 @@ class WardiqPipelineAdapter:
             display_mode_label=display_mode_label,
             display_mode_note=display_mode_note,
             variety_metrics=variety_metrics,
+            anchor_item_id=resolved_anchor_id,
+            anchor_item_name=resolved_anchor_name,
+        )
+
+    def pick_today_outfit(
+        self,
+        *,
+        user_id: str,
+        items: list[dict[str, Any]],
+        occasion: str,
+        feedback_events: list[dict[str, Any]],
+        saved_outfit_map: dict[str, str] | None = None,
+        weather: str | None = None,
+        recent_outfit_ids: list[str] | None = None,
+        exclude_outfit_ids: list[str] | None = None,
+        worn_today_outfit_id: str | None = None,
+        avoided_colors: list[str] | None = None,
+    ) -> TodayOutfitResponse:
+        """Select a fresh daily outfit from valid WARDIQ M3/M4 candidates without mutating ML scores."""
+        occasion_label = OCCASION_LABELS.get(occasion, occasion)
+        rec = self.recommend(
+            user_id=user_id,
+            items=items,
+            occasion=occasion,
+            feedback_events=feedback_events,
+            saved_outfit_map=saved_outfit_map,
+            limit=60,
+            view_mode="model_rank",
+        )
+        candidates = rec.outfits
+        if not candidates:
+            return TodayOutfitResponse(
+                outfit=None,
+                occasion=occasion,
+                occasion_label=occasion_label,
+                weather=weather,
+                reason=rec.empty_reason
+                or "Add Footwear plus either a Top & Bottom or a One-Piece / Dress to generate today's outfit.",
+                weather_note=None,
+                avoided_recent_count=0,
+                total_candidates=0,
+                pool_exhausted=False,
+                already_worn_today=False,
+            )
+
+        item_by_id = {it["id"]: it for it in items}
+        recent_set = set(recent_outfit_ids or [])
+        exclude_set = set(exclude_outfit_ids or [])
+        avoided_lower = {c.strip().lower() for c in (avoided_colors or []) if c.strip()}
+
+        tagged_item_count = sum(1 for it in items if it.get("season_tags"))
+        weather_note: str | None = None
+        if weather:
+            if tagged_item_count == 0:
+                weather_note = (
+                    f"Weather set to {weather.title()}, but none of your garments have season tags yet — "
+                    "add Warm/Mild/Cool/Rainy tags in Wardrobe to filter by weather."
+                )
+            else:
+                weather_note = (
+                    f"Prioritizing garments tagged for {weather.title()} weather "
+                    f"({tagged_item_count}/{len(items)} items tagged)."
+                )
+
+        def _weather_match_ratio(outfit: RankedOutfitResponse) -> float | None:
+            if not weather or tagged_item_count == 0:
+                return None
+            tagged_pieces = [
+                item_by_id[p.id]
+                for p in outfit.pieces
+                if p.id in item_by_id and item_by_id[p.id].get("season_tags")
+            ]
+            if not tagged_pieces:
+                return None
+            matches = sum(1 for it in tagged_pieces if weather in (it.get("season_tags") or []))
+            return matches / len(tagged_pieces)
+
+        def _avoided_color_hits(outfit: RankedOutfitResponse) -> int:
+            if not avoided_lower:
+                return 0
+            return sum(1 for p in outfit.pieces if p.dominant_color_name.lower() in avoided_lower)
+
+        fresh = [o for o in candidates if o.outfit_id not in exclude_set and o.outfit_id not in recent_set]
+        pool_exhausted = False
+        used_pool = fresh
+        if not used_pool:
+            not_excluded = [o for o in candidates if o.outfit_id not in exclude_set]
+            if not_excluded:
+                used_pool = not_excluded
+                pool_exhausted = len(recent_set) > 0
+            else:
+                used_pool = candidates
+                pool_exhausted = True
+
+        def _daily_sort_key(o: RankedOutfitResponse) -> tuple[float, int, str]:
+            w_ratio = _weather_match_ratio(o)
+            w_bonus = (0.14 * w_ratio) if w_ratio is not None else 0.0
+            c_penalty = 0.08 * _avoided_color_hits(o)
+            score = float(o.scores.final) + w_bonus - c_penalty
+            return (-score, o.rank, o.outfit_id)
+
+        picked = min(used_pool, key=_daily_sort_key)
+        picked_weather = _weather_match_ratio(picked)
+        avoided_recent_count = sum(1 for o in candidates if o.outfit_id in recent_set)
+
+        reason_parts = [f"Picked WARDIQ Model Rank #{picked.model_rank or picked.rank} ({round(picked.scores.final * 100)}%)"]
+        if avoided_recent_count > 0 and picked.outfit_id not in recent_set:
+            reason_parts.append(f"skips {avoided_recent_count} recently worn look{'s' if avoided_recent_count != 1 else ''}")
+        elif pool_exhausted:
+            reason_parts.append("cycled through all fresh looks for this occasion")
+        if weather and picked_weather is not None:
+            reason_parts.append(f"{round(picked_weather * 100)}% {weather} weather tag match")
+        if avoided_lower and _avoided_color_hits(picked) == 0:
+            reason_parts.append("respects avoided-color preferences")
+
+        return TodayOutfitResponse(
+            outfit=picked,
+            occasion=occasion,
+            occasion_label=occasion_label,
+            weather=weather,
+            reason=" · ".join(reason_parts) + ".",
+            weather_note=weather_note,
+            avoided_recent_count=avoided_recent_count,
+            total_candidates=len(candidates),
+            pool_exhausted=pool_exhausted,
+            already_worn_today=(worn_today_outfit_id == picked.outfit_id),
+        )
+
+    def plan_trip_capsule(
+        self,
+        *,
+        user_id: str,
+        items: list[dict[str, Any]],
+        days: int,
+        occasions: list[str],
+        feedback_events: list[dict[str, Any]],
+        saved_outfit_map: dict[str, str] | None = None,
+        weather: str | None = None,
+        avoided_colors: list[str] | None = None,
+    ) -> TripPlanResponse:
+        """Build a minimal mix-and-match packing capsule from valid WARDIQ M3/M4 outfits."""
+        valid_occs = [o for o in occasions if o in OCCASION_LABELS] or ["smart_casual"]
+        item_by_id = {it["id"]: it for it in items}
+        avoided_lower = {c.strip().lower() for c in (avoided_colors or []) if c.strip()}
+
+        pools: dict[str, list[RankedOutfitResponse]] = {}
+        for occ in dict.fromkeys(valid_occs):
+            rec = self.recommend(
+                user_id=user_id,
+                items=items,
+                occasion=occ,
+                feedback_events=feedback_events,
+                saved_outfit_map=saved_outfit_map,
+                limit=40,
+                view_mode="model_rank",
+            )
+            pools[occ] = rec.outfits
+
+        packed_ids: set[str] = set()
+        used_outfit_ids: set[str] = set()
+        daily_plan: list[TripDayPlan] = []
+        missing_days = 0
+
+        for day_idx in range(days):
+            day_occ = valid_occs[day_idx % len(valid_occs)]
+            pool = pools.get(day_occ) or []
+            if not pool:
+                missing_days += 1
+                continue
+
+            unused = [o for o in pool if o.outfit_id not in used_outfit_ids]
+            candidates = unused if unused else pool
+
+            def _capsule_key(o: RankedOutfitResponse) -> tuple[float, int, str]:
+                piece_ids = {p.id for p in o.pieces}
+                new_items = len(piece_ids - packed_ids)
+                w_bonus = 0.0
+                if weather:
+                    tagged = [item_by_id[pid] for pid in piece_ids if pid in item_by_id and item_by_id[pid].get("season_tags")]
+                    if tagged:
+                        w_bonus = 0.10 * (sum(1 for it in tagged if weather in (it.get("season_tags") or [])) / len(tagged))
+                c_pen = 0.06 * sum(1 for p in o.pieces if p.dominant_color_name.lower() in avoided_lower)
+                obj = float(o.scores.final) + w_bonus - (0.09 * new_items) - c_pen
+                return (-obj, o.rank, o.outfit_id)
+
+            chosen = min(candidates, key=_capsule_key)
+            used_outfit_ids.add(chosen.outfit_id)
+            for p in chosen.pieces:
+                packed_ids.add(p.id)
+            daily_plan.append(
+                TripDayPlan(
+                    day=day_idx + 1,
+                    occasion=day_occ,
+                    occasion_label=OCCASION_LABELS.get(day_occ, day_occ),
+                    outfit=chosen,
+                )
+            )
+
+        category_order = {"outerwear": 0, "one_piece": 1, "top": 2, "bottom": 3, "footwear": 4, "bag": 5}
+        packing_items = [
+            GarmentItem(**item_by_id[pid])
+            for pid in packed_ids
+            if pid in item_by_id
+        ]
+        packing_items.sort(key=lambda it: (category_order.get(it.category, 9), it.name.lower()))
+
+        total_piece_slots = sum(len(d.outfit.pieces) for d in daily_plan)
+        reuse_ratio = round(total_piece_slots / len(packing_items), 2) if packing_items else 0.0
+        unique_looks = len(used_outfit_ids)
+
+        if not daily_plan:
+            coverage_note = "Not enough compatible garments to assemble a trip capsule yet."
+            missing_note = "Upload Footwear plus either a Top & Bottom or a One-Piece / Dress first."
+        else:
+            coverage_note = (
+                f"Pack {len(packing_items)} versatile piece{'s' if len(packing_items) != 1 else ''} "
+                f"for {len(daily_plan)} day{'s' if len(daily_plan) != 1 else ''} "
+                f"({unique_looks} distinct outfit{'s' if unique_looks != 1 else ''}, {reuse_ratio}× average piece reuse)."
+            )
+            missing_note = (
+                f"{missing_days} day(s) could not be planned due to missing outfit combinations."
+                if missing_days > 0
+                else (
+                    "Some outfits repeat across days because your wardrobe has fewer distinct valid looks than trip days."
+                    if unique_looks < len(daily_plan)
+                    else None
+                )
+            )
+
+        return TripPlanResponse(
+            days=days,
+            weather=weather,
+            packing_items=packing_items,
+            daily_plan=daily_plan,
+            total_packing_items=len(packing_items),
+            total_outfits_planned=len(daily_plan),
+            reuse_ratio=reuse_ratio,
+            coverage_note=coverage_note,
+            missing_note=missing_note,
         )
 
     def _scoring_banner_label(self, pair_mode: str) -> str:
@@ -1227,6 +1531,19 @@ class WardiqPipelineAdapter:
                     }
                 )
 
+            existing_colors = [str(it.get("dominant_color_name", "")).strip() for it in items if it.get("dominant_color_name")]
+            neutral_palette = ["Black", "Navy", "Charcoal", "Beige", "White", "Cream"]
+            color_counts: dict[str, int] = {}
+            for col in existing_colors:
+                color_counts[col] = color_counts.get(col, 0) + 1
+            underrepresented_neutrals = [c for c in neutral_palette if color_counts.get(c, 0) <= 1][:3]
+            recommended_colors = underrepresented_neutrals or ["Black", "Navy", "Beige"]
+            pairing_insight = (
+                f"Versatile tones ({', '.join(recommended_colors)}) complement your {len(items)}-piece "
+                f"wardrobe's CIE LAB palette and maximize reuse across the {unlocked} newly unlocked combinations "
+                "(heuristic palette guidance, not a live retail product search)."
+            )
+
             return WardrobeGapSuggestion(
                 has_gap=True,
                 recommended_category=cat,
@@ -1253,6 +1570,8 @@ class WardiqPipelineAdapter:
                 source_module="wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration",
                 alternative_gaps=alternatives,
                 product_matching_records=product_records,
+                recommended_colors=recommended_colors,
+                pairing_insight=pairing_insight,
             )
 
         present = {item["category"] for item in items}

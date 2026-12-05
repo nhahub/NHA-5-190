@@ -27,6 +27,8 @@ export interface UserPublic {
   default_occasion: string;
   preferred_occasions: string[];
   style_preferences: string[];
+  avoided_colors?: string[];
+  onboarding_completed?: boolean;
   demo_template_id: string | null;
   expires_at: string | null;
   created_at: string;
@@ -48,6 +50,7 @@ export interface GarmentItem {
   name: string;
   category: string;
   style_tags: string[];
+  season_tags?: string[];
   photo_url: string;
   dominant_color_name: string;
   dominant_color_hex: string;
@@ -92,6 +95,10 @@ export interface PhotoInspectionResponse {
   prediction_confidence: number | null;
   category_suggestion_source: string;
   requires_manual_confirmation: boolean;
+  suggested_name?: string | null;
+  suggested_style_tags?: string[];
+  suggested_season_tags?: string[];
+  suggestion_note?: string | null;
 }
 
 export interface OutfitPiece {
@@ -175,6 +182,8 @@ export interface WardrobeGapSuggestion {
   source_label: string;
   source_module: string;
   alternative_gaps: AlternativeGap[];
+  recommended_colors?: string[];
+  pairing_insight?: string | null;
 }
 
 export interface VarietyMetrics {
@@ -202,6 +211,72 @@ export interface RecommendationResponse {
   display_mode_label?: string;
   display_mode_note?: string | null;
   variety_metrics?: VarietyMetrics | null;
+  anchor_item_id?: string | null;
+  anchor_item_name?: string | null;
+}
+
+export interface TodayOutfitResponse {
+  outfit: RankedOutfitResponse | null;
+  occasion: string;
+  occasion_label: string;
+  weather: string | null;
+  reason: string;
+  weather_note: string | null;
+  avoided_recent_count: number;
+  total_candidates: number;
+  pool_exhausted: boolean;
+  already_worn_today: boolean;
+}
+
+export interface WearLogRecord {
+  id: string;
+  user_id: string;
+  outfit_id: string;
+  worn_date: string;
+  occasion: string;
+  weather_condition: string | null;
+  item_ids: string[];
+  pieces: OutfitPiece[];
+  notes: string;
+  created_at: string;
+}
+
+export interface WearStatsItem {
+  item_id: string;
+  name: string;
+  category: string;
+  photo_url: string;
+  wear_count: number;
+  last_worn_date: string | null;
+}
+
+export interface WearLogSummaryResponse {
+  logs: WearLogRecord[];
+  total_logs: number;
+  worn_today_outfit_id: string | null;
+  recent_outfit_ids: string[];
+  most_worn: WearStatsItem[];
+  never_worn_count: number;
+  total_wardrobe_items: number;
+}
+
+export interface TripDayPlan {
+  day: number;
+  occasion: string;
+  occasion_label: string;
+  outfit: RankedOutfitResponse;
+}
+
+export interface TripPlanResponse {
+  days: number;
+  weather: string | null;
+  packing_items: GarmentItem[];
+  daily_plan: TripDayPlan[];
+  total_packing_items: number;
+  total_outfits_planned: number;
+  reuse_ratio: number;
+  coverage_note: string;
+  missing_note: string | null;
 }
 
 export interface SavedOutfitRecord {
@@ -312,10 +387,18 @@ export interface OccasionMeta {
   description: string;
 }
 
+export interface WeatherConditionMeta {
+  id: string;
+  label: string;
+  description: string;
+}
+
 export interface MetadataResponse {
   categories: CategoryMeta[];
   occasions: OccasionMeta[];
   style_tags: string[];
+  weather_conditions?: WeatherConditionMeta[];
+  avoidable_colors?: string[];
   demo_templates: DemoTemplateSummary[];
   upload_limits: {
     max_bytes: number;
@@ -336,4 +419,4 @@ export interface MetadataResponse {
   };
 }
 
-export type ActiveTab = "recommendations" | "wardrobe" | "saved" | "settings" | "status" | "admin";
+export type ActiveTab = "recommendations" | "wardrobe" | "planner" | "saved" | "settings" | "status" | "admin";
