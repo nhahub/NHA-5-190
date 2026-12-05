@@ -1,7 +1,7 @@
 # Pinned runtime and security dependencies for WARDIQ Studio backend.
 #
 # Install the repository's WARDIQ package from the repository root in the same Python environment:
-#   python -m pip install -e .
+#   python -m pip install -e ".[data,color,ml]"
 # Then install Studio's backend dependencies:
 #   python -m pip install -r studio/backend/requirements.txt
 

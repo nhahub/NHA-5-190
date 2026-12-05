@@ -11,11 +11,11 @@ Web application and project dashboard for **WARDIQ**, integrated into the team r
 
 ## 1. Setup & Migration (from repository root)
 
-Use your normal Python interpreter (Python 3.10+). On Windows PowerShell systems where `npm.ps1` is blocked by execution policy, use `npm.cmd`.
+Use your normal Python interpreter (Python 3.12+, preferably 3.13 (the Docker runtime)). On Windows PowerShell systems where `npm.ps1` is blocked by execution policy, use `npm.cmd`.
 
 ```powershell
 # 1. Install the repository's WARDIQ package from the repository root
-python -m pip install -e .
+python -m pip install -e ".[data,color,ml]"
 
 # 2. Install pinned Studio backend & security dependencies
 python -m pip install -r studio/backend/requirements.txt

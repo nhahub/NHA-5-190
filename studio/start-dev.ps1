@@ -63,7 +63,7 @@ function Stop-ProcessTree([int]$ProcessId) {
 
 # 1. Dependency checks
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Write-Error "Python was not found on PATH. Install Python 3.10+ or add it to PATH."
+    Write-Error "Python was not found on PATH. Install Python 3.12+ or add it to PATH."
     exit 1
 }
 
@@ -78,9 +78,9 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 }
 
 Write-Host "[1/4] Checking Python & frontend dependencies..." -ForegroundColor Cyan
-python -c "import fastapi, uvicorn, argon2, PIL, wardiq; from wardiq.personalization import context, rerank, wus_integration" 2>$null
+python -c "import fastapi, uvicorn, argon2, PIL, wardiq, torch, transformers, jsonschema; from wardiq.personalization import context, rerank, wus_integration" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "Missing backend dependencies. Run from repo root: python -m pip install -e . ; python -m pip install -r studio/backend/requirements.txt"
+    Write-Error "Missing backend dependencies. Run from repo root: python -m pip install -e `".[data,color,ml]`" ; python -m pip install -r studio/backend/requirements.txt"
     exit 1
 }
 
