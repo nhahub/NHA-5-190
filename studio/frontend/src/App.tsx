@@ -4,6 +4,7 @@ import {
   Bookmark,
   Layers,
   LogOut,
+  Luggage,
   Plus,
   Presentation,
   RotateCcw,
@@ -24,6 +25,8 @@ import {
 } from "./components/RecommendationsView";
 import { ResetDemoModal } from "./components/ResetDemoModal";
 import { SavedOutfitsView } from "./components/SavedOutfitsView";
+import { StyleQuizBanner } from "./components/StyleQuizBanner";
+import { TripPlannerView } from "./components/TripPlannerView";
 import { UploadGarmentModal } from "./components/UploadGarmentModal";
 import { WardrobeView } from "./components/WardrobeView";
 import type {
@@ -37,11 +40,13 @@ import type {
   RecommendationViewMode,
   SavedOutfitRecord,
   UserPublic,
+  WearLogSummaryResponse,
 } from "./types";
 
 const TAB_TO_PATH: Record<ActiveTab, string> = {
   recommendations: "/",
   wardrobe: "/wardrobe",
+  planner: "/planner",
   saved: "/saved",
   settings: "/settings",
   status: "/pipeline",
@@ -51,6 +56,7 @@ const TAB_TO_PATH: Record<ActiveTab, string> = {
 function pathToTab(pathname: string): ActiveTab {
   const clean = pathname.replace(/\/+$/, "") || "/";
   if (clean === "/wardrobe") return "wardrobe";
+  if (clean === "/planner") return "planner";
   if (clean === "/saved") return "saved";
   if (clean === "/settings") return "settings";
   if (clean === "/pipeline" || clean === "/status") return "status";
@@ -64,12 +70,15 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => pathToTab(window.location.pathname));
   const [occasion, setOccasion] = useState<string>("smart_casual");
   const [viewMode, setViewMode] = useState<RecommendationViewMode>("model_rank");
+  const [anchorItem, setAnchorItem] = useState<{ id: string; name: string } | null>(null);
   const [presentationOpen, setPresentationOpen] = useState(false);
+  const [forceQuizOpen, setForceQuizOpen] = useState(false);
 
   const [items, setItems] = useState<GarmentItem[]>([]);
   const [recommendations, setRecommendations] = useState<RecommendationResponse | null>(null);
   const [savedOutfits, setSavedOutfits] = useState<SavedOutfitRecord[]>([]);
   const [projectStatus, setProjectStatus] = useState<ProjectStatusResponse | null>(null);
+  const [wearSummary, setWearSummary] = useState<WearLogSummaryResponse | null>(null);
 
   const [bootLoading, setBootLoading] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -167,7 +176,10 @@ export function App() {
     setRecommendations(null);
     setSavedOutfits([]);
     setProjectStatus(null);
+    setWearSummary(null);
     setMovement(null);
+    setAnchorItem(null);
+    setForceQuizOpen(false);
     setWorkspaceLoading(false);
     setWorkspaceError(null);
     setRecommendationsError(null);
@@ -208,7 +220,8 @@ export function App() {
     async (
       selectedOccasion: string,
       expectedSessionGen?: number,
-      targetViewMode: RecommendationViewMode = "model_rank"
+      targetViewMode: RecommendationViewMode = "model_rank",
+      targetAnchorItemId: string | null = null
     ) => {
       const sessionGen = expectedSessionGen ?? sessionGenRef.current;
       const seq = ++workspaceReqSeqRef.current;
@@ -218,12 +231,13 @@ export function App() {
       setRecommendationsError(null);
       setStatusError(null);
       try {
-        const [meRes, itemsRes, recsRes, savedRes, statusRes] = await Promise.allSettled([
+        const [meRes, itemsRes, recsRes, savedRes, statusRes, wearRes] = await Promise.allSettled([
           api.getMe(),
           api.getItems(),
-          api.getRecommendations(selectedOccasion, 12, targetViewMode),
+          api.getRecommendations(selectedOccasion, 12, targetViewMode, targetAnchorItemId),
           api.getSavedOutfits(),
           api.getProjectStatus(),
+          api.getWearLogs(),
         ]);
 
         // Ignore stale responses if the session changed or a newer refresh started
@@ -281,6 +295,10 @@ export function App() {
               ? statusRes.reason.message
               : "Could not load pipeline status."
           );
+        }
+
+        if (wearRes.status === "fulfilled") {
+          setWearSummary(wearRes.value);
         }
       } finally {
         if (sessionGen === sessionGenRef.current && seq === workspaceReqSeqRef.current) {
@@ -352,7 +370,10 @@ export function App() {
     setRecommendations(null);
     setSavedOutfits([]);
     setProjectStatus(null);
+    setWearSummary(null);
     setMovement(null);
+    setAnchorItem(null);
+    setForceQuizOpen(false);
     setWorkspaceError(null);
     setRecommendationsError(null);
     setStatusError(null);
@@ -396,7 +417,7 @@ export function App() {
     setSubmittingOutfitId(null);
     setOccasion(nextOccasion);
     setMovement(null);
-    await refreshWorkspace(nextOccasion, gen, viewMode);
+    await refreshWorkspace(nextOccasion, gen, viewMode, anchorItem?.id ?? null);
   };
 
   const handleChangeViewMode = async (nextMode: RecommendationViewMode) => {
@@ -405,7 +426,26 @@ export function App() {
     setSubmittingOutfitId(null);
     setViewMode(nextMode);
     setMovement(null);
-    await refreshWorkspace(occasion, gen, nextMode);
+    await refreshWorkspace(occasion, gen, nextMode, anchorItem?.id ?? null);
+  };
+
+  const handleStylePiece = async (item: GarmentItem) => {
+    const gen = sessionGenRef.current;
+    feedbackOpSeqRef.current += 1;
+    setSubmittingOutfitId(null);
+    setAnchorItem({ id: item.id, name: item.name });
+    setMovement(null);
+    navigateTab("recommendations", user);
+    await refreshWorkspace(occasion, gen, viewMode, item.id);
+  };
+
+  const handleClearAnchor = async () => {
+    const gen = sessionGenRef.current;
+    feedbackOpSeqRef.current += 1;
+    setSubmittingOutfitId(null);
+    setAnchorItem(null);
+    setMovement(null);
+    await refreshWorkspace(occasion, gen, viewMode, null);
   };
 
   const handleFeedback = async (outfitId: string, action: "like" | "dislike" | "clear") => {
@@ -428,7 +468,7 @@ export function App() {
       if (gen !== sessionGenRef.current || recSeq !== recViewSeqRef.current) return;
       const [meRes, nextRecs] = await Promise.all([
         api.getMe(),
-        api.getRecommendations(targetOccasion, 12, targetViewMode),
+        api.getRecommendations(targetOccasion, 12, targetViewMode, anchorItem?.id ?? null),
       ]);
       if (gen !== sessionGenRef.current || recSeq !== recViewSeqRef.current) return;
       setCsrfToken(meRes.csrf_token);
@@ -649,6 +689,15 @@ export function App() {
             </button>
             <button
               type="button"
+              className={`nav-tab ${activeTab === "planner" ? "active" : ""}`}
+              aria-current={activeTab === "planner" ? "page" : undefined}
+              onClick={() => navigateTab("planner", user)}
+            >
+              <Luggage size={14} />
+              Plan Trip
+            </button>
+            <button
+              type="button"
               className={`nav-tab ${activeTab === "saved" ? "active" : ""}`}
               aria-current={activeTab === "saved" ? "page" : undefined}
               onClick={() => navigateTab("saved", user)}
@@ -779,12 +828,33 @@ export function App() {
           </div>
         )}
 
+        <StyleQuizBanner
+          key={`${user.id}_${forceQuizOpen ? "open" : "auto"}`}
+          user={user}
+          metadata={metadata}
+          forceOpen={forceQuizOpen}
+          onCompleted={(updated, msg) => {
+            if (renderSessionGen !== sessionGenRef.current) return;
+            setUser(updated);
+            setOccasion(updated.default_occasion);
+            setForceQuizOpen(false);
+            showToast(msg);
+            void refreshWorkspace(updated.default_occasion, renderSessionGen, viewMode, anchorItem?.id ?? null);
+          }}
+          onDismiss={() => setForceQuizOpen(false)}
+        />
+
         {activeTab === "recommendations" && (
           <RecommendationsView
+            key={`${user.id}:${user.demo_template_id ?? "registered"}:${occasion}`}
             ownerName={user.name}
             occasion={occasion}
             occasions={metadata.occasions}
             categories={metadata.categories}
+            weatherConditions={metadata.weather_conditions}
+            wearSummary={wearSummary}
+            anchorItemId={anchorItem?.id ?? null}
+            anchorItemName={anchorItem?.name ?? null}
             data={recommendations}
             loading={workspaceLoading}
             error={recommendationsError ?? workspaceError}
@@ -794,10 +864,17 @@ export function App() {
             movement={movement}
             onChangeOccasion={handleChangeOccasion}
             onChangeViewMode={handleChangeViewMode}
+            onClearAnchor={handleClearAnchor}
             onFeedback={handleFeedback}
             onToggleSaveOutfit={handleToggleSaveOutfit}
+            onWearLogged={() => {
+              api.getWearLogs().then((w) => {
+                if (renderSessionGen === sessionGenRef.current) setWearSummary(w);
+              }).catch(() => {});
+            }}
+            onNotify={(msg) => { if (renderSessionGen === sessionGenRef.current) showToast(msg); }}
             onOpenUpload={handleOpenUpload}
-            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode, anchorItem?.id ?? null)}
           />
         )}
 
@@ -808,11 +885,24 @@ export function App() {
             items={items}
             categories={metadata.categories}
             styleTags={metadata.style_tags}
+            weatherConditions={metadata.weather_conditions}
             loading={workspaceLoading}
             error={workspaceError}
             onOpenUpload={handleOpenUpload}
+            onStylePiece={handleStylePiece}
             onChanged={(msg) => handleWardrobeChanged(msg, renderSessionGen)}
-            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode)}
+            onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode, anchorItem?.id ?? null)}
+          />
+        )}
+
+        {activeTab === "planner" && (
+          <TripPlannerView
+            key={user.id}
+            ownerName={user.name}
+            occasions={metadata.occasions}
+            categories={metadata.categories}
+            weatherConditions={metadata.weather_conditions ?? []}
+            defaultOccasion={occasion}
           />
         )}
 
@@ -848,6 +938,10 @@ export function App() {
               });
             }}
             onExitDemoToRegister={handleLogout}
+            onOpenStyleQuiz={() => {
+              setForceQuizOpen(true);
+              navigateTab("recommendations", user);
+            }}
           />
         )}
 
@@ -891,6 +985,7 @@ export function App() {
         ownerName={user.name}
         categories={metadata.categories}
         styleTags={metadata.style_tags}
+        weatherConditions={metadata.weather_conditions}
         suggestedHintCategory={uploadHintCategory}
         onClose={() => setUploadOpen(false)}
         onSaved={(saved) => handleItemSaved(saved, renderSessionGen)}

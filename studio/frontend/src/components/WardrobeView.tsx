@@ -1,28 +1,39 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem } from "../types";
+import type { CategoryMeta, GarmentItem, WeatherConditionMeta } from "../types";
 
 interface WardrobeViewProps {
   ownerName: string;
   items: GarmentItem[];
   categories: CategoryMeta[];
   styleTags: string[];
+  weatherConditions?: WeatherConditionMeta[];
   loading: boolean;
   error: string | null;
   onOpenUpload: (hintCategory?: string) => void;
+  onStylePiece?: (item: GarmentItem) => void;
   onChanged: (toastMessage: string) => void;
   onRetry?: () => void;
 }
+
+const DEFAULT_SEASONS: WeatherConditionMeta[] = [
+  { id: "warm", label: "Warm", description: "Warm weather" },
+  { id: "mild", label: "Mild", description: "Mild weather" },
+  { id: "cool", label: "Cool", description: "Cool weather" },
+  { id: "rainy", label: "Rainy", description: "Rainy weather" },
+];
 
 export function WardrobeView({
   ownerName,
   items,
   categories,
   styleTags,
+  weatherConditions = [],
   loading,
   error,
   onOpenUpload,
+  onStylePiece,
   onChanged,
   onRetry,
 }: WardrobeViewProps) {
@@ -37,6 +48,7 @@ export function WardrobeView({
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
   const [editTags, setEditTags] = useState<string[]>([]);
+  const [editSeasonTags, setEditSeasonTags] = useState<string[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -128,6 +140,7 @@ export function WardrobeView({
     setEditName(item.name);
     setEditCategory(item.category);
     setEditTags(item.style_tags);
+    setEditSeasonTags(item.season_tags ?? []);
     setEditError(null);
   };
 
@@ -145,6 +158,7 @@ export function WardrobeView({
         name: editName.trim(),
         category: editCategory,
         style_tags: editTags,
+        season_tags: editSeasonTags,
       });
       setEditingItem(null);
       onChanged(`Updated "${editName.trim()}" (active filters preserved)`);
@@ -367,17 +381,34 @@ export function WardrobeView({
                   <span className="color-label-text">{item.dominant_color_name}</span>
                 </div>
 
-                {item.style_tags.length > 0 && (
+                {((item.style_tags && item.style_tags.length > 0) ||
+                  (item.season_tags && item.season_tags.length > 0)) && (
                   <div className="tag-row">
                     {item.style_tags.map((tag) => (
                       <span key={tag} className="mini-tag">
                         {tag.replace("_", " ")}
                       </span>
                     ))}
+                    {(item.season_tags ?? []).map((st) => (
+                      <span key={`season_${st}`} className="mini-tag mini-tag-season">
+                        {st}
+                      </span>
+                    ))}
                   </div>
                 )}
 
                 <div className="garment-actions">
+                  {onStylePiece && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => onStylePiece(item)}
+                      title={`See outfits built around ${item.name}`}
+                    >
+                      <Sparkles size={13} />
+                      Style this piece
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm" onClick={() => startEdit(item)}>
                     <Pencil size={13} />
                     Edit
@@ -494,6 +525,30 @@ export function WardrobeView({
                         }
                       >
                         {tag.replace("_", " ")}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="field-group">
+                <span className="field-label">Season / weather tags (for Today&apos;s Outfit &amp; Trip Planner)</span>
+                <div className="tag-toggle-grid">
+                  {(weatherConditions.length > 0 ? weatherConditions : DEFAULT_SEASONS).map((w) => {
+                    const selected = editSeasonTags.includes(w.id);
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        className={`tag-toggle ${selected ? "selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setEditSeasonTags((prev) =>
+                            prev.includes(w.id) ? prev.filter((t) => t !== w.id) : [...prev, w.id]
+                          )
+                        }
+                      >
+                        {w.label}
                       </button>
                     );
                   })}

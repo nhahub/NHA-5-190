@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import (
     ALLOWED_IMAGE_FORMATS,
+    AVOIDABLE_COLOR_OPTIONS,
     DB_PATH,
     DEMO_UPLOAD_SAMPLE_BY_ID,
     DEMO_UPLOAD_SAMPLES,
@@ -35,7 +36,9 @@ from app.config import (
     STYLE_TAG_OPTIONS,
     VALID_CATEGORY_IDS,
     VALID_OCCASION_IDS,
+    VALID_WEATHER_IDS,
     WARDIQ_CATEGORIES,
+    WEATHER_CONDITIONS,
     SecuritySettings,
     load_security_settings,
 )
@@ -65,6 +68,7 @@ from app.schemas import (
     GarmentUpdateRequest,
     LoginRequest,
     MetadataResponse,
+    OnboardingRequest,
     PhotoInspectionResponse,
     SampleGarmentOption,
     ProjectStatusResponse,
@@ -73,7 +77,15 @@ from app.schemas import (
     SavedOutfitRecord,
     SavedOutfitUpdateRequest,
     SaveOutfitRequest,
+    TodayOutfitRequest,
+    TodayOutfitResponse,
+    TripPlanRequest,
+    TripPlanResponse,
     UserPublic,
+    WearLogCreateRequest,
+    WearLogRecord,
+    WearLogSummaryResponse,
+    WearStatsItem,
 )
 from app.security import (
     generate_opaque_token,
@@ -115,6 +127,8 @@ def _public_user(user: dict[str, Any]) -> UserPublic:
         default_occasion=user["default_occasion"],
         preferred_occasions=user["preferred_occasions"],
         style_preferences=user["style_preferences"],
+        avoided_colors=user.get("avoided_colors", []),
+        onboarding_completed=bool(user.get("onboarding_completed", True)),
         demo_template_id=user.get("demo_template_id"),
         expires_at=user.get("expires_at"),
         created_at=user["created_at"],
@@ -359,7 +373,7 @@ def create_app(
             )
         return auth
 
-    def _parse_style_tags(raw_tags: str | None) -> list[str]:
+    def _parse_raw_tag_list(raw_tags: str | None) -> list[str]:
         if not raw_tags:
             return []
         raw_tags = raw_tags.strip()
@@ -368,12 +382,13 @@ def create_app(
         try:
             parsed = json.loads(raw_tags)
             if isinstance(parsed, list):
-                tags = [str(t).strip() for t in parsed if str(t).strip()]
-            else:
-                tags = [str(parsed).strip()]
+                return sorted(set(str(t).strip() for t in parsed if str(t).strip()))
+            return [str(parsed).strip()]
         except json.JSONDecodeError:
-            tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
-        return sorted(set(t for t in tags if t in STYLE_TAG_OPTIONS))
+            return sorted(set(t.strip() for t in raw_tags.split(",") if t.strip()))
+
+    def _parse_style_tags(raw_tags: str | None) -> list[str]:
+        return [t for t in _parse_raw_tag_list(raw_tags) if t in STYLE_TAG_OPTIONS]
 
     # ------------------------------------------------------------------
     # Public Health & Metadata
@@ -392,6 +407,8 @@ def create_app(
             categories=WARDIQ_CATEGORIES,
             occasions=OCCASIONS,
             style_tags=STYLE_TAG_OPTIONS,
+            weather_conditions=WEATHER_CONDITIONS,
+            avoidable_colors=AVOIDABLE_COLOR_OPTIONS,
             demo_templates=[DemoTemplateSummary(**t) for t in list_demo_template_summaries()],
             upload_limits={
                 "max_bytes": MAX_UPLOAD_BYTES,
@@ -446,6 +463,7 @@ def create_app(
                 password_hash=pw_hash,
                 role="user",  # Registration ALWAYS creates a normal user account
                 account_kind="registered",
+                onboarding_completed=False,
             )
         except sqlite3.IntegrityError as exc:
             raise HTTPException(
@@ -618,6 +636,9 @@ def create_app(
             bad_tags = [t for t in payload.style_preferences if t not in STYLE_TAG_OPTIONS]
             if bad_tags:
                 raise HTTPException(status_code=400, detail=f"Unsupported style preference(s): {bad_tags}")
+        clean_avoided: list[str] | None = None
+        if payload.avoided_colors is not None:
+            clean_avoided = [c.strip() for c in payload.avoided_colors if c.strip()][:20]
 
         updated = db.update_user_profile(
             auth.user["id"],
@@ -625,6 +646,41 @@ def create_app(
             default_occasion=payload.default_occasion,
             preferred_occasions=payload.preferred_occasions,
             style_preferences=payload.style_preferences,
+            avoided_colors=clean_avoided,
+            onboarding_completed=payload.onboarding_completed,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        return _public_user(updated)
+
+    @app.post("/api/account/onboarding", response_model=UserPublic)
+    def complete_onboarding(
+        payload: OnboardingRequest, auth: AuthContext = Depends(require_auth)
+    ) -> UserPublic:
+        if payload.skipped:
+            updated = db.update_user_profile(auth.user["id"], onboarding_completed=True)
+            if updated is None:
+                raise HTTPException(status_code=404, detail="Account not found.")
+            return _public_user(updated)
+
+        if payload.default_occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail="Unsupported default occasion.")
+        bad_occ = [o for o in payload.preferred_occasions if o not in VALID_OCCASION_IDS]
+        if bad_occ:
+            raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occ}")
+        bad_tags = [t for t in payload.style_preferences if t not in STYLE_TAG_OPTIONS]
+        if bad_tags:
+            raise HTTPException(status_code=400, detail=f"Unsupported style preference(s): {bad_tags}")
+
+        pref_occs = list(dict.fromkeys([payload.default_occasion, *payload.preferred_occasions]))
+        clean_avoided = [c.strip() for c in payload.avoided_colors if c.strip()][:20]
+        updated = db.update_user_profile(
+            auth.user["id"],
+            default_occasion=payload.default_occasion,
+            preferred_occasions=pref_occs,
+            style_preferences=payload.style_preferences,
+            avoided_colors=clean_avoided,
+            onboarding_completed=True,
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Account not found.")
@@ -838,6 +894,11 @@ def create_app(
             prediction_confidence=suggestion["prediction_confidence"],
             category_suggestion_source=suggestion["category_suggestion_source"],
             requires_manual_confirmation=True,
+            **adapter.suggest_upload_metadata(
+                filename=file.filename or "garment.jpg",
+                dominant_color_name=color_info["dominant_color_name"],
+                suggested_category=suggestion["suggested_category"],
+            ),
         )
 
     @app.get("/api/wardrobe/items", response_model=list[GarmentItem])
@@ -869,6 +930,7 @@ def create_app(
         name: str = Form(...),
         category: str = Form(...),
         style_tags: str = Form(default=""),
+        season_tags: str = Form(default=""),
         auth: AuthContext = Depends(require_auth),
     ) -> GarmentItem:
         clean_name = name.strip()
@@ -930,6 +992,9 @@ def create_app(
                     "name": clean_name,
                     "category": clean_category,
                     "style_tags": _parse_style_tags(style_tags),
+                    "season_tags": [
+                        t for t in _parse_raw_tag_list(season_tags) if t in VALID_WEATHER_IDS
+                    ],
                     "storage_key": storage_key,
                     "storage_backend": storage.backend_name,
                     "dominant_color_name": color_info["dominant_color_name"],
@@ -971,6 +1036,10 @@ def create_app(
             invalid_tags = [t for t in payload.style_tags if t not in STYLE_TAG_OPTIONS]
             if invalid_tags:
                 raise HTTPException(status_code=400, detail=f"Unsupported style tag(s): {invalid_tags}")
+        if payload.season_tags is not None:
+            invalid_seasons = [t for t in payload.season_tags if t not in VALID_WEATHER_IDS]
+            if invalid_seasons:
+                raise HTTPException(status_code=400, detail=f"Unsupported season tag(s): {invalid_seasons}")
 
         updated = db.update_item(
             auth.user["id"],
@@ -978,6 +1047,7 @@ def create_app(
             name=clean_name,
             category=payload.category,
             style_tags=payload.style_tags,
+            season_tags=payload.season_tags,
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Garment not found.")
@@ -1001,6 +1071,7 @@ def create_app(
         occasion: str | None = Query(default=None),
         limit: int = Query(default=12, ge=1, le=30),
         view_mode: str = Query(default="model_rank"),
+        anchor_item_id: str | None = Query(default=None),
         auth: AuthContext = Depends(require_auth),
     ) -> RecommendationResponse:
         selected_occasion = occasion or auth.user["default_occasion"]
@@ -1011,6 +1082,8 @@ def create_app(
                 status_code=400,
                 detail="Unsupported view_mode. Use 'model_rank' or 'more_variety'.",
             )
+        if anchor_item_id and db.get_item_for_user(auth.user["id"], anchor_item_id) is None:
+            raise HTTPException(status_code=404, detail="Selected anchor garment not found in your wardrobe.")
 
         items = db.list_items(auth.user["id"])
         events = db.list_feedback_events(auth.user["id"])
@@ -1024,6 +1097,7 @@ def create_app(
                 saved_outfit_map=saved_map,
                 limit=limit,
                 view_mode=view_mode,
+                anchor_item_id=anchor_item_id,
             )
         except Exception as exc:
             logger.exception("WARDIQ recommendation pipeline error: %s", exc)
@@ -1034,6 +1108,141 @@ def create_app(
                     "encountered an error. Your wardrobe and photos remain safely saved."
                 ),
             ) from exc
+
+    @app.post("/api/recommendations/today", response_model=TodayOutfitResponse)
+    def generate_today_outfit(
+        payload: TodayOutfitRequest, auth: AuthContext = Depends(require_auth)
+    ) -> TodayOutfitResponse:
+        selected_occasion = payload.occasion or auth.user["default_occasion"]
+        if selected_occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+        if payload.weather and payload.weather not in VALID_WEATHER_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather}'.")
+
+        items = db.list_items(auth.user["id"])
+        events = db.list_feedback_events(auth.user["id"])
+        saved_map = db.get_saved_outfit_map(auth.user["id"])
+        recent_ids = db.get_recent_worn_outfit_ids(auth.user["id"], within_days=payload.avoid_recent_days)
+        today_iso = utc_now_iso()[:10]
+        recent_logs = db.list_wear_logs(auth.user["id"], limit=10)
+        worn_today_id = next((lg["outfit_id"] for lg in recent_logs if lg["worn_date"] == today_iso), None)
+
+        return adapter.pick_today_outfit(
+            user_id=auth.user["id"],
+            items=items,
+            occasion=selected_occasion,
+            feedback_events=events,
+            saved_outfit_map=saved_map,
+            weather=payload.weather,
+            recent_outfit_ids=recent_ids,
+            exclude_outfit_ids=payload.exclude_outfit_ids,
+            worn_today_outfit_id=worn_today_id,
+            avoided_colors=auth.user.get("avoided_colors", []),
+        )
+
+    @app.get("/api/wear-logs", response_model=WearLogSummaryResponse)
+    def get_my_wear_logs(auth: AuthContext = Depends(require_auth)) -> WearLogSummaryResponse:
+        logs = db.list_wear_logs(auth.user["id"], limit=50)
+        items = db.list_items(auth.user["id"])
+        lifetime = db.get_wear_statistics(auth.user["id"])
+        worn_today_id = lifetime["worn_today_outfit_id"]
+        recent_ids = db.get_recent_worn_outfit_ids(auth.user["id"], within_days=3)
+        wear_counts = lifetime["wear_counts"]
+        last_worn = lifetime["last_worn"]
+
+        stats = [
+            WearStatsItem(
+                item_id=it["id"],
+                name=it["name"],
+                category=it["category"],
+                photo_url=it["photo_url"],
+                wear_count=wear_counts.get(it["id"], 0),
+                last_worn_date=last_worn.get(it["id"]),
+            )
+            for it in items
+        ]
+        most_worn = sorted(
+            [s for s in stats if s.wear_count > 0],
+            key=lambda s: (-s.wear_count, s.name.lower()),
+        )[:5]
+        never_worn_count = sum(1 for s in stats if s.wear_count == 0)
+
+        return WearLogSummaryResponse(
+            logs=[WearLogRecord(**lg) for lg in logs],
+            total_logs=lifetime["total_logs"],
+            worn_today_outfit_id=worn_today_id,
+            recent_outfit_ids=recent_ids,
+            most_worn=most_worn,
+            never_worn_count=never_worn_count,
+            total_wardrobe_items=len(items),
+        )
+
+    @app.post("/api/wear-logs", response_model=WearLogRecord, status_code=201)
+    def log_worn_outfit(
+        payload: WearLogCreateRequest, auth: AuthContext = Depends(require_auth)
+    ) -> WearLogRecord:
+        if payload.occasion not in VALID_OCCASION_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{payload.occasion}'.")
+        if payload.weather_condition and payload.weather_condition not in VALID_WEATHER_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather_condition}'.")
+
+        items = db.list_items(auth.user["id"])
+        events = db.list_feedback_events(auth.user["id"])
+        saved_map = db.get_saved_outfit_map(auth.user["id"])
+        rec = adapter.recommend(
+            user_id=auth.user["id"],
+            items=items,
+            occasion=payload.occasion,
+            feedback_events=events,
+            saved_outfit_map=saved_map,
+            limit=80,
+            view_mode="model_rank",
+        )
+        target = next((o for o in rec.outfits if o.outfit_id == payload.outfit_id), None)
+        if target is None:
+            raise HTTPException(status_code=404, detail="Outfit not found in your current wardrobe combinations.")
+
+        worn_date = payload.worn_date or utc_now_iso()[:10]
+        created = db.create_wear_log(
+            user_id=auth.user["id"],
+            outfit_id=target.outfit_id,
+            worn_date=worn_date,
+            occasion=payload.occasion,
+            weather_condition=payload.weather_condition,
+            pieces=[p.model_dump() for p in target.pieces],
+            notes=payload.notes,
+        )
+        return WearLogRecord(**created)
+
+    @app.delete("/api/wear-logs/{log_id}")
+    def delete_my_wear_log(log_id: str, auth: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+        if not db.delete_wear_log(auth.user["id"], log_id):
+            raise HTTPException(status_code=404, detail="Wear log entry not found.")
+        return {"deleted": True, "id": log_id}
+
+    @app.post("/api/planner/trip", response_model=TripPlanResponse)
+    def plan_my_trip(
+        payload: TripPlanRequest, auth: AuthContext = Depends(require_auth)
+    ) -> TripPlanResponse:
+        bad_occs = [o for o in payload.occasions if o not in VALID_OCCASION_IDS]
+        if bad_occs:
+            raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occs}")
+        if payload.weather and payload.weather not in VALID_WEATHER_IDS:
+            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather}'.")
+
+        items = db.list_items(auth.user["id"])
+        events = db.list_feedback_events(auth.user["id"])
+        saved_map = db.get_saved_outfit_map(auth.user["id"])
+        return adapter.plan_trip_capsule(
+            user_id=auth.user["id"],
+            items=items,
+            days=payload.days,
+            occasions=payload.occasions,
+            feedback_events=events,
+            saved_outfit_map=saved_map,
+            weather=payload.weather,
+            avoided_colors=auth.user.get("avoided_colors", []),
+        )
 
     @app.post("/api/feedback", response_model=FeedbackResponse)
     def submit_my_feedback(

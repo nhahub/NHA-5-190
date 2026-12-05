@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ColorSwatch(BaseModel):
@@ -36,6 +37,8 @@ class UserPublic(BaseModel):
     default_occasion: str
     preferred_occasions: list[str]
     style_preferences: list[str]
+    avoided_colors: list[str] = Field(default_factory=list)
+    onboarding_completed: bool = True
     demo_template_id: str | None = None
     expires_at: str | None = None
     created_at: str
@@ -71,6 +74,16 @@ class AccountUpdateRequest(BaseModel):
     default_occasion: str | None = None
     preferred_occasions: list[str] | None = None
     style_preferences: list[str] | None = None
+    avoided_colors: list[str] | None = None
+    onboarding_completed: bool | None = None
+
+
+class OnboardingRequest(BaseModel):
+    default_occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    preferred_occasions: list[str] = Field(default_factory=lambda: ["smart_casual", "casual"])
+    style_preferences: list[str] = Field(default_factory=list)
+    avoided_colors: list[str] = Field(default_factory=list)
+    skipped: bool = False
 
 
 class ChangePasswordRequest(BaseModel):
@@ -89,6 +102,7 @@ class GarmentItem(BaseModel):
     name: str
     category: str
     style_tags: list[str]
+    season_tags: list[str] = Field(default_factory=list)
     photo_url: str
     dominant_color_name: str
     dominant_color_hex: str
@@ -107,6 +121,7 @@ class GarmentUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     category: str | None = None
     style_tags: list[str] | None = None
+    season_tags: list[str] | None = None
 
 
 class SampleGarmentOption(BaseModel):
@@ -137,6 +152,10 @@ class PhotoInspectionResponse(BaseModel):
     prediction_confidence: float | None = None
     category_suggestion_source: str
     requires_manual_confirmation: bool = True
+    suggested_name: str | None = None
+    suggested_style_tags: list[str] = Field(default_factory=list)
+    suggested_season_tags: list[str] = Field(default_factory=list)
+    suggestion_note: str | None = None
 
 
 class OutfitPiece(BaseModel):
@@ -212,6 +231,8 @@ class WardrobeGapSuggestion(BaseModel):
     source_module: str
     alternative_gaps: list[dict[str, Any]] = Field(default_factory=list)
     product_matching_records: list[dict[str, Any]] = Field(default_factory=list)
+    recommended_colors: list[str] = Field(default_factory=list)
+    pairing_insight: str | None = None
 
 
 class RecommendationResponse(BaseModel):
@@ -231,6 +252,104 @@ class RecommendationResponse(BaseModel):
     display_mode_label: str = "WARDIQ Model Rank (M3/M4)"
     display_mode_note: str | None = None
     variety_metrics: dict[str, Any] | None = None
+    anchor_item_id: str | None = None
+    anchor_item_name: str | None = None
+
+
+class TodayOutfitRequest(BaseModel):
+    occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    weather: str | None = None
+    exclude_outfit_ids: list[str] = Field(default_factory=list)
+    avoid_recent_days: int = Field(default=3, ge=0, le=30)
+
+
+class TodayOutfitResponse(BaseModel):
+    outfit: RankedOutfitResponse | None = None
+    occasion: str
+    occasion_label: str
+    weather: str | None = None
+    reason: str
+    weather_note: str | None = None
+    avoided_recent_count: int = 0
+    total_candidates: int = 0
+    pool_exhausted: bool = False
+    already_worn_today: bool = False
+
+
+class WearLogCreateRequest(BaseModel):
+    outfit_id: str = Field(min_length=1, max_length=120)
+    occasion: str = Field(min_length=1, max_length=64)
+    weather_condition: str | None = None
+    worn_date: str | None = None
+    notes: str = Field(default="", max_length=240)
+
+    @field_validator("worn_date")
+    @classmethod
+    def validate_worn_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return date.fromisoformat(value.strip()).isoformat()
+        except ValueError as exc:
+            raise ValueError("Wear date must be a valid ISO calendar date.") from exc
+
+
+
+class WearLogRecord(BaseModel):
+    id: str
+    user_id: str
+    outfit_id: str
+    worn_date: str
+    occasion: str
+    weather_condition: str | None = None
+    item_ids: list[str]
+    pieces: list[OutfitPiece]
+    notes: str
+    created_at: str
+
+
+class WearStatsItem(BaseModel):
+    item_id: str
+    name: str
+    category: str
+    photo_url: str
+    wear_count: int
+    last_worn_date: str | None = None
+
+
+class WearLogSummaryResponse(BaseModel):
+    logs: list[WearLogRecord]
+    total_logs: int
+    worn_today_outfit_id: str | None = None
+    recent_outfit_ids: list[str] = Field(default_factory=list)
+    most_worn: list[WearStatsItem] = Field(default_factory=list)
+    never_worn_count: int = 0
+    total_wardrobe_items: int = 0
+
+
+class TripPlanRequest(BaseModel):
+    days: int = Field(default=3, ge=1, le=14)
+    occasions: list[str] = Field(default_factory=lambda: ["smart_casual"])
+    weather: str | None = None
+
+
+class TripDayPlan(BaseModel):
+    day: int
+    occasion: str
+    occasion_label: str
+    outfit: RankedOutfitResponse
+
+
+class TripPlanResponse(BaseModel):
+    days: int
+    weather: str | None = None
+    packing_items: list[GarmentItem]
+    daily_plan: list[TripDayPlan]
+    total_packing_items: int
+    total_outfits_planned: int
+    reuse_ratio: float
+    coverage_note: str
+    missing_note: str | None = None
 
 
 class FeedbackRequest(BaseModel):
@@ -361,6 +480,8 @@ class MetadataResponse(BaseModel):
     categories: list[dict[str, Any]]
     occasions: list[dict[str, str]]
     style_tags: list[str]
+    weather_conditions: list[dict[str, str]] = Field(default_factory=list)
+    avoidable_colors: list[str] = Field(default_factory=list)
     demo_templates: list[DemoTemplateSummary]
     upload_limits: dict[str, Any]
     auth_policy: dict[str, Any]

@@ -11,7 +11,11 @@ import type {
   RecommendationViewMode,
   SampleGarmentOption,
   SavedOutfitRecord,
+  TodayOutfitResponse,
+  TripPlanResponse,
   UserPublic,
+  WearLogRecord,
+  WearLogSummaryResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -165,9 +169,25 @@ export const api = {
     default_occasion?: string;
     preferred_occasions?: string[];
     style_preferences?: string[];
+    avoided_colors?: string[];
+    onboarding_completed?: boolean;
   }): Promise<UserPublic> {
     return request<UserPublic>("/api/account", {
       method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  completeOnboarding(payload: {
+    default_occasion: string;
+    preferred_occasions: string[];
+    style_preferences: string[];
+    avoided_colors: string[];
+    skipped?: boolean;
+  }): Promise<UserPublic> {
+    return request<UserPublic>("/api/account/onboarding", {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -273,12 +293,16 @@ export const api = {
     name: string;
     category: string;
     styleTags: string[];
+    seasonTags?: string[];
   }): Promise<GarmentItem> {
     const form = new FormData();
     form.append("file", payload.file);
     form.append("name", payload.name);
     form.append("category", payload.category);
     form.append("style_tags", JSON.stringify(payload.styleTags));
+    if (payload.seasonTags) {
+      form.append("season_tags", JSON.stringify(payload.seasonTags));
+    }
     return request<GarmentItem>("/api/wardrobe/items", {
       method: "POST",
       body: form,
@@ -287,7 +311,7 @@ export const api = {
 
   updateItem(
     itemId: string,
-    payload: { name?: string; category?: string; style_tags?: string[] }
+    payload: { name?: string; category?: string; style_tags?: string[]; season_tags?: string[] }
   ): Promise<GarmentItem> {
     return request<GarmentItem>(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, {
       method: "PATCH",
@@ -306,14 +330,66 @@ export const api = {
   getRecommendations(
     occasion: string,
     limit = 12,
-    viewMode: RecommendationViewMode = "model_rank"
+    viewMode: RecommendationViewMode = "model_rank",
+    anchorItemId?: string | null
   ): Promise<RecommendationResponse> {
     const params = new URLSearchParams({
       occasion,
       limit: String(limit),
       view_mode: viewMode,
     });
+    if (anchorItemId) {
+      params.set("anchor_item_id", anchorItemId);
+    }
     return request<RecommendationResponse>(`/api/recommendations?${params.toString()}`);
+  },
+
+  generateTodayOutfit(payload: {
+    occasion: string;
+    weather?: string | null;
+    exclude_outfit_ids?: string[];
+    avoid_recent_days?: number;
+  }): Promise<TodayOutfitResponse> {
+    return request<TodayOutfitResponse>("/api/recommendations/today", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getWearLogs(): Promise<WearLogSummaryResponse> {
+    return request<WearLogSummaryResponse>("/api/wear-logs");
+  },
+
+  logWornOutfit(payload: {
+    outfit_id: string;
+    occasion: string;
+    weather_condition?: string | null;
+    notes?: string;
+  }): Promise<WearLogRecord> {
+    return request<WearLogRecord>("/api/wear-logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteWearLog(logId: string): Promise<{ deleted: boolean; id: string }> {
+    return request<{ deleted: boolean; id: string }>(`/api/wear-logs/${encodeURIComponent(logId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  planTripCapsule(payload: {
+    days: number;
+    occasions: string[];
+    weather?: string | null;
+  }): Promise<TripPlanResponse> {
+    return request<TripPlanResponse>("/api/planner/trip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
   },
 
   submitFeedback(

@@ -317,6 +317,47 @@ def _migration_003_item_clip_embeddings(conn: sqlite3.Connection) -> dict[str, i
     return {"added_columns": added}
 
 
+def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
+    """Add onboarding/avoided-color preferences, garment season tags, and wear_logs table."""
+    user_cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    item_cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(user_wardrobe_items)").fetchall()
+    }
+    added = 0
+    if "onboarding_completed" not in user_cols:
+        # Existing users default to 1 so they are not interrupted; new registrations pass 0 explicitly.
+        conn.execute("ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1")
+        added += 1
+    if "avoided_colors_json" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN avoided_colors_json TEXT NOT NULL DEFAULT '[]'")
+        added += 1
+    if "season_tags_json" not in item_cols:
+        conn.execute("ALTER TABLE user_wardrobe_items ADD COLUMN season_tags_json TEXT NOT NULL DEFAULT '[]'")
+        added += 1
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS wear_logs (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            outfit_id TEXT NOT NULL,
+            worn_date TEXT NOT NULL,
+            occasion TEXT NOT NULL,
+            weather_condition TEXT,
+            item_ids_json TEXT NOT NULL,
+            outfit_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_wear_logs_owner_date
+            ON wear_logs(user_id, worn_date DESC, created_at DESC);
+        """
+    )
+    return {"added_columns": added, "created_wear_logs": 1}
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="001_v1_baseline", apply_fn=_migration_001_v1_baseline),
     Migration(
@@ -328,6 +369,11 @@ MIGRATIONS: list[Migration] = [
         version=3,
         name="003_item_clip_embeddings",
         apply_fn=_migration_003_item_clip_embeddings,
+    ),
+    Migration(
+        version=4,
+        name="004_smart_features",
+        apply_fn=_migration_004_smart_features,
     ),
 ]
 

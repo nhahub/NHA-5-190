@@ -193,6 +193,32 @@ STYLE_TAG_OPTIONS: list[str] = [
     "structured",
 ]
 
+WEATHER_CONDITIONS: list[dict[str, str]] = [
+    {"id": "warm", "label": "Warm", "description": "Hot or sunny weather — breathable, light layers"},
+    {"id": "mild", "label": "Mild", "description": "Comfortable spring/autumn temperatures — versatile everyday pieces"},
+    {"id": "cool", "label": "Cool", "description": "Crisp or cold weather — knits, coats, and heavier layers"},
+    {"id": "rainy", "label": "Rainy", "description": "Wet weather — outerwear and practical closed footwear"},
+]
+VALID_WEATHER_IDS = {w["id"] for w in WEATHER_CONDITIONS}
+
+AVOIDABLE_COLOR_OPTIONS: list[str] = [
+    "Black",
+    "White",
+    "Gray",
+    "Navy",
+    "Blue",
+    "Beige",
+    "Brown",
+    "Green",
+    "Olive",
+    "Red",
+    "Burgundy",
+    "Pink",
+    "Yellow",
+    "Orange",
+    "Purple",
+]
+
 # Curated local sample-garment gallery (always routed through normal upload screening & manual category confirmation)
 DEMO_UPLOAD_SAMPLES: list[dict[str, str]] = [
     {

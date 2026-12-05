@@ -2156,3 +2156,318 @@ a:focus-visible {
     padding-right: 14px;
   }
 }
+
+/* --- Pillar 1: Today's Outfit Generator & Wear Log --- */
+.today-card {
+  background: linear-gradient(135deg, #f3f7f4 0%, #ffffff 100%);
+  border: 1px solid #cfe0d6;
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.today-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.today-card-title {
+  margin: 8px 0 4px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--green-900);
+}
+
+.today-card-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.today-card-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.weather-pill-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.weather-pill.active {
+  background: var(--green-800);
+  border-color: var(--green-800);
+  color: #ffffff;
+}
+
+.today-result-box {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #d9e6de;
+}
+
+.today-result-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.today-pieces-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.today-piece-tile {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.today-piece-img {
+  width: 100%;
+  height: 150px;
+  object-fit: contain;
+  background: var(--bg-subtle);
+  border-radius: 8px;
+}
+
+.today-piece-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.today-result-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wear-history-panel {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.wear-log-list {
+  display: grid;
+  gap: 8px;
+}
+
+.wear-log-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+/* --- Pillar 2: Style This Piece banner & season tags --- */
+.anchor-filter-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: #eaf3ee;
+  border: 1px solid #bfd7c9;
+  color: var(--green-900);
+  font-size: 13.5px;
+}
+
+.mini-tag-season {
+  background: #eef4fa;
+  color: #1f4d78;
+  border-color: #cde0f2;
+}
+
+/* --- Pillar 3: Trip / Packing Capsule Planner --- */
+.trip-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.trip-results-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(360px, 1.5fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.packing-checklist {
+  display: grid;
+  gap: 8px;
+}
+
+.packing-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.packing-item-row.packed {
+  background: #f2f7f4;
+  border-color: #bfd7c9;
+  opacity: 0.78;
+  text-decoration: line-through;
+}
+
+.packing-item-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  background: var(--bg-subtle);
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.trip-day-list {
+  display: grid;
+  gap: 12px;
+}
+
+.trip-day-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+}
+
+.trip-day-pieces {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.trip-day-piece {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.trip-day-thumb {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  background: var(--bg-subtle);
+  border-radius: 5px;
+}
+
+/* --- Pillar 4: Quick Style Quiz Banner --- */
+.quiz-banner {
+  background: linear-gradient(135deg, #fffdf7 0%, #f3f7f4 100%);
+  border: 1px solid #d5e2d9;
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  margin-bottom: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.quiz-banner-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.quiz-banner-title {
+  margin: 8px 0 4px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--green-900);
+}
+
+.quiz-banner-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.quiz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.quiz-step {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.quiz-footer {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .today-card-controls {
+    align-items: flex-start;
+  }
+  .trip-results-grid {
+    grid-template-columns: 1fr;
+  }
+  .presentation-topbar,
+  .presentation-body,
+  .presentation-footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}

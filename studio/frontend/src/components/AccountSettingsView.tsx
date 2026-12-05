@@ -9,6 +9,7 @@ interface AccountSettingsViewProps {
   onUserUpdated: (user: UserPublic, toastMessage: string) => void;
   onAccountDeleted: () => void;
   onExitDemoToRegister: () => void;
+  onOpenStyleQuiz?: () => void;
 }
 
 export function AccountSettingsView({
@@ -17,6 +18,7 @@ export function AccountSettingsView({
   onUserUpdated,
   onAccountDeleted,
   onExitDemoToRegister,
+  onOpenStyleQuiz,
 }: AccountSettingsViewProps) {
   const isDemo = user.account_kind === "demo";
 
@@ -24,6 +26,7 @@ export function AccountSettingsView({
   const [defaultOccasion, setDefaultOccasion] = useState(user.default_occasion);
   const [preferredOccasions, setPreferredOccasions] = useState<string[]>(user.preferred_occasions);
   const [stylePrefs, setStylePrefs] = useState<string[]>(user.style_preferences);
+  const [avoidedColors, setAvoidedColors] = useState<string[]>(user.avoided_colors ?? []);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -67,6 +70,7 @@ export function AccountSettingsView({
         default_occasion: defaultOccasion,
         preferred_occasions: preferredOccasions.length > 0 ? preferredOccasions : [defaultOccasion],
         style_preferences: stylePrefs,
+        avoided_colors: avoidedColors,
       });
       setProfileMsg("Profile and occasion preferences saved.");
       onUserUpdated(updated, "Updated your profile settings.");
@@ -255,6 +259,40 @@ export function AccountSettingsView({
                 ))}
               </div>
             </div>
+
+            {metadata.avoidable_colors && metadata.avoidable_colors.length > 0 && (
+              <div className="field-group">
+                <span className="field-label">Colors to avoid in daily styling &amp; trip planning</span>
+                <div className="tag-toggle-grid">
+                  {metadata.avoidable_colors.map((col) => {
+                    const selected = avoidedColors.includes(col);
+                    return (
+                      <button
+                        key={col}
+                        type="button"
+                        className={`tag-toggle ${selected ? "selected" : ""}`}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setAvoidedColors((prev) =>
+                            prev.includes(col) ? prev.filter((c) => c !== col) : [...prev, col]
+                          )
+                        }
+                      >
+                        {col}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {onOpenStyleQuiz && (
+              <div style={{ marginBottom: 12 }}>
+                <button type="button" className="btn btn-sm" onClick={onOpenStyleQuiz}>
+                  Open Quick Style Quiz
+                </button>
+              </div>
+            )}
 
             <button type="submit" className="btn btn-primary" disabled={savingProfile}>
               {savingProfile ? "Saving…" : "Save preferences"}
