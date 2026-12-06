@@ -1,225 +1,118 @@
-<div align="center">
-
 # WARDIQ
 
-### AI-Powered Clothing Understanding, Outfit Compatibility & Wardrobe Optimization
+**AI-powered clothing understanding, outfit compatibility, personalized recommendation, and wardrobe optimization**
 
-**DEPI · Digital Egypt Pioneers Initiative**  
-*Microsoft Machine Learning Engineer Track*
+WARDIQ is a six-person, six-week AI/ML project developed as part of the DEPI / Microsoft Machine Learning Engineer track. It combines a reproducible machine-learning workflow with WARDIQ Studio, a supporting application for demonstrating wardrobe and outfit workflows.
 
-[Overview](#-overview) · [Workflow](#-workflow) · [Quick Start](#-quick-start) · [Studio](#-studio-demo) · [Results](#-evaluation-snapshot) · [Docs](#-documentation)
+**Project delivery status: M5 complete.** The current repository includes the integrated M1–M5 workflow, evaluation and reproducibility evidence, automated verification, WARDIQ Studio, and project documentation.
 
-</div>
+- **Repository:** [nhahub/NHA-5-190](https://github.com/nhahub/NHA-5-190)
+- **M5 completion merge:** [`dadfc12`](https://github.com/nhahub/NHA-5-190/commit/dadfc12bf8e2aa7846fcc1c74bf93423a5e7de62)
+- **Latest reviewed `main` revision:** [`1fa955d`](https://github.com/nhahub/NHA-5-190/commit/1fa955dd46da2e345cbffac52963e7e5ce975b66)
 
----
-
-## ✨ Overview
-
-WARDIQ is a reproducible AI/ML pipeline that transforms clothing data into structured garment representations, evaluates outfit compatibility, personalizes recommendations, and identifies wardrobe gaps.
-
-> **Project focus:** the core deliverable is the ML pipeline and its evaluation. The Studio is a supporting demo interface—not a production marketplace.
-
-## 🔄 Workflow
-
-```mermaid
-flowchart TD
-    A[ M1 · Data Foundation ] --> B[ M2 · Clothing Understanding ]
-    B --> C[ Structured Garment Features ]
-    C --> D[ M3 · Compatibility & Ranking ]
-    D --> E[ M4 · Personalization & Context ]
-    E --> F[ Wardrobe Gap Analysis & WUS ]
-    F --> G[ M5 · Evaluation & Delivery ]
-
-    style A fill:#e8f1ff,stroke:#3973b9,color:#17365d
-    style B fill:#e8f1ff,stroke:#3973b9,color:#17365d
-    style D fill:#eaf7ef,stroke:#39865a,color:#17452b
-    style E fill:#f4edff,stroke:#8055b5,color:#38215a
-    style G fill:#fff3df,stroke:#bd842b,color:#593c12
-```
-
-<details>
-<summary><strong>Explore the five milestones</strong></summary>
-
-| Milestone | What happens |
-|---|---|
-| **M1 · Data Foundation** | Dataset preparation, manifests, canonical splits, and validation. |
-| **M2 · Clothing Understanding** | Garment categories, attributes, color features, and visual embeddings. |
-| **M3 · Compatibility** | Pairwise compatibility prediction, OCS, candidate generation, and Top-K ranking. |
-| **M4 · Personalization** | Preference reranking, context scoring, wardrobe gaps, and WUS. |
-| **M5 · Evaluation & Delivery** | Evaluation, reproducibility checks, integration, documentation, and demo handoff. |
-
-</details>
-
-## 🧠 Core pipeline
+## Project workflow
 
 ```mermaid
 flowchart LR
-    A[Datasets & Annotations] --> B[Preprocessing]
-    B --> C[Garment Representation]
-    C --> D[Compatibility Model]
-    D --> E[Candidate Generation]
-    E --> F[Personalized Reranking]
-    F --> G[Wardrobe Utility]
-    G --> H[Structured Output]
+    A[M1 · Data Foundation] --> B[M2 · Clothing Understanding]
+    B --> C[Structured Garment Representation]
+    C --> D[M3 · Compatibility and OCS]
+    D --> E[Candidate Generation and Ranking]
+    E --> F[M4 · Personalization and Context]
+    F --> G[Wardrobe Gaps and WUS]
+    G --> H[M5 · Integration, Evaluation and Demo]
 ```
 
-| Component | Role |
+| Milestone | Main deliverables |
 |---|---|
-| **Garment understanding** | Extracts category, attributes, colors, and visual features. |
-| **Compatibility model** | Estimates whether clothing items work well together. |
-| **OCS** | Outfit Compatibility Score used in ranking. |
-| **Personalization** | Reorders candidates using user preferences and context. |
-| **WUS** | Wardrobe Utility Score used in wardrobe-gap analysis. |
+| **M1 — Data Foundation** | Dataset preparation, canonical manifests, split assignment, and integrity checks |
+| **M2 — Clothing Understanding** | Category signals, attribute targets, LAB color palettes, and CLIP embeddings |
+| **M3 — Compatibility** | Pairwise features, rule and Logistic Regression scoring, OCS, candidate generation, and ranking |
+| **M4 — Personalization** | Preference reranking, context scoring, wardrobe-gap analysis, WUS, and structured product-matching handoff |
+| **M5 — Integration & Delivery** | Integrated interfaces, evaluation evidence, automated verification, Studio demo, documentation, and handoff |
 
-## 🛠️ Technology
+## Evaluation snapshot
 
-| Area | Tools |
-|---|---|
-| ML & data | Python, PyTorch, scikit-learn |
-| Vision | ResNet-50, CLIP, LAB color space |
-| Studio backend | FastAPI, SQLite |
-| Studio frontend | React 19, TypeScript, Vite |
-| Deployment | Docker |
+| Experiment | Reported result | Scope |
+|---|---:|---|
+| Fine-tuned ResNet-50 | **89.93% accuracy · 0.9002 macro-F1** | Fashion-MNIST validation, 6,000 items |
+| Logistic Regression compatibility | **0.6628 ROC-AUC · 0.6740 F1** | Polyvore validation, 67,869 pairs; threshold 0.3168 |
+| CLIP ViT-B/32 zero-shot | **12/18 correct · 66.7% accuracy** | Small exploratory real-garment sample |
+| Preference/context reranking | **Cold-start order preserved** | Controlled synthetic scenarios |
+| WUS sensitivity | **0/10 Top-1 changes** | Controlled synthetic candidates and weight perturbations |
 
-## 🚀 Quick Start
+These results come from different datasets and evaluation settings and are not directly comparable. Synthetic scenario results demonstrate component behavior, not real-user recommendation quality. See the [M5 final report](reports/m5/M5_final_report.md) for methodology, denominators, limitations, and test evidence.
 
-**Requirements:** Python 3.10+ and Git.
+## WARDIQ Studio
+
+The Studio is a supporting demonstration layer around the ML workflow. It includes a React/TypeScript frontend, FastAPI backend, SQLite-backed accounts and private wardrobes, garment uploads, saved outfits, feedback, sample gallery, outfit comparison, presentation mode, and wardrobe-planning features.
+
+The Studio demonstrates workflows; it is not a production marketplace. The product-matching component validates structured records and does not query live retailers or invent product URLs.
+
+See the [Studio guide](studio/README.md) for setup and operation.
+
+## Quick start
+
+From the repository root:
 
 ```bash
-git clone https://github.com/nhahub/NHA-5-190.git
-cd NHA-5-190
-
 python -m pip install -e ".[dev,data,ml,color]"
 python scripts/validate_repository.py
 python -m pytest
 ```
 
-<details>
-<summary><strong>Install only what you need</strong></summary>
+Use the Python version and dependency instructions documented in the repository. Dataset-dependent experiments require the local datasets and artifacts described in [data setup](data/README.md) and the [reproducibility guide](docs/REPRODUCIBILITY.md). Raw datasets, model weights, private databases, uploads, and secrets are not committed.
 
-```bash
-# Development and repository checks
-python -m pip install -e ".[dev]"
+## Verification
 
-# Data processing
-python -m pip install -e ".[data]"
+The merged project records validation at specific pull-request revisions:
 
-# Machine-learning dependencies
-python -m pip install -e ".[ml]"
+- **350 core repository tests and 38 subtests passed** in the PR #43 / #44 validation records.
+- **19 Studio backend tests passed** in the PR #45 validation record.
+- **20 sequential browser tests passed** in the PR #45 validation record, including mocked UI/race tests and real-ML journeys.
+- Production TypeScript/Vite build and repository lint, formatting, type, manifest/data, and documentation-link checks passed in the recorded validation runs.
+- Docker dependency bounds and mounted-volume restore/release handling were subsequently updated in PRs #46 and #47.
 
-# Color-processing dependencies
-python -m pip install -e ".[color]"
-```
+See [PR #43](https://github.com/nhahub/NHA-5-190/pull/43), [PR #44](https://github.com/nhahub/NHA-5-190/pull/44), [PR #45](https://github.com/nhahub/NHA-5-190/pull/45), [PR #46](https://github.com/nhahub/NHA-5-190/pull/46), and [PR #47](https://github.com/nhahub/NHA-5-190/pull/47) for the recorded revision-specific evidence.
 
-Raw datasets and generated model artifacts are not bundled in the repository. Dataset-dependent experiments require the local data described in the [data guide](data/README.md) and [reproducibility guide](docs/REPRODUCIBILITY.md).
+## Repository map
 
-</details>
+| Path | Purpose |
+|---|---|
+| `configs/` | Versioned configuration and split definitions |
+| `data/` | Manifests, samples, and local dataset instructions |
+| `docs/` | Architecture, milestone handoffs, reproducibility, and team guidance |
+| `reports/` | Evaluation reports and project presentation |
+| `scripts/` | Validation and reproducibility utilities |
+| `src/wardiq/` | Core Python package |
+| `tests/` | Automated tests |
+| `studio/` | React frontend, FastAPI backend, and Docker demo |
 
-## 🖥️ Studio Demo
+## Team
 
-The Studio provides a demo interface backed by FastAPI and SQLite.
-
-**Windows — development mode**
-
-```powershell
-python -m pip install -r studio/backend/requirements.txt
-cd studio/frontend
-npm ci
-cd ../..
-powershell -ExecutionPolicy Bypass -File studio/start-dev.ps1
-```
-
-Open **http://127.0.0.1:5173**
-
-<details>
-<summary><strong>Run with Docker instead</strong></summary>
-
-```bash
-cd studio
-docker compose up --build -d
-```
-
-Open **http://127.0.0.1:8000**
-
-To stop:
-
-```bash
-docker compose down
-```
-
-See the [Studio guide](studio/README.md) for configuration, storage, model services, and deployment details.
-
-</details>
-
-## 📊 Evaluation Snapshot
-
-| Experiment | Reported result |
-|---|---:|
-| ResNet-50 · Fashion-MNIST validation | **89.93% accuracy** · 0.9002 macro-F1 |
-| Logistic Regression · Polyvore validation pairs | **0.6628 ROC-AUC** · 0.6740 F1 |
-| CLIP · exploratory garment sample | **12/18** correct (66.7%) |
-
-<details>
-<summary><strong>How to interpret these results</strong></summary>
-
-- These metrics come from different datasets and evaluation settings; they are not directly comparable.
-- The CLIP result is based on a small exploratory sample.
-- Personalization and WUS scenario replays are synthetic, not real-user quality measurements.
-- Dataset-backed, end-to-end M5 acceptance is still pending.
-
-For full methodology, limitations, and acceptance status, see the [M5 final report](reports/m5/M5_final_report.md).
-
-</details>
-
-## 📁 Repository Map
-
-<details>
-<summary><strong>View the project structure</strong></summary>
-
-```text
-WARDIQ/
-├── configs/       # Versioned configurations and split definitions
-├── data/          # Manifests, samples, and local datasets
-├── docs/          # Architecture, milestones, decisions, and guides
-├── reports/       # Experiment and evaluation reports
-├── scripts/       # Validation and reproducibility utilities
-├── src/wardiq/    # Core Python package
-├── tests/         # Automated tests
-└── studio/        # React + FastAPI demo
-```
-
-</details>
-
-## 👥 Team & Collaboration
-
-The repository is the shared implementation and handoff point for the project team.
-
-1. Create a short-lived branch from `main`.
-2. Keep raw datasets, private files, and generated weights out of Git.
-3. Preserve item IDs, source references, annotations, and split metadata.
-4. Open a Pull Request and request review from the downstream owner.
-5. Merge after review and required CI checks pass.
+| Member | Primary responsibility |
+|---|---|
+| Eyad Amir | Data and CV pipeline |
+| Hayat Hussein | CV representation and integration |
+| Ziad Nasser | Computer vision and models |
+| Omar Ahmed | Compatibility and recommendation |
+| Hana Emad El Din Shazly | Personalization and optimization |
+| Asmaa Tamer | Evaluation, documentation, and integration |
 
 See [team ownership](docs/team/OWNERSHIP.md), [handoff checklist](docs/HANDOFFS.md), and [contribution rules](CONTRIBUTING.md).
 
-## 📚 Documentation
+## Key documentation
 
-| Need | Read |
-|---|---|
-| System design | [Architecture overview](docs/architecture/system-overview.md) |
-| Data setup | [Data guide](data/README.md) |
-| Reproducing experiments | [Reproducibility](docs/REPRODUCIBILITY.md) |
-| Milestone handoffs | [Handoff checklist](docs/HANDOFFS.md) |
-| Team responsibilities | [Team ownership](docs/team/OWNERSHIP.md) |
-| Studio setup | [Studio README](studio/README.md) |
-| Final evaluation | [M5 report](reports/m5/M5_final_report.md) |
+- [System architecture](docs/architecture/system-overview.md)
+- [Data setup](data/README.md)
+- [Reproducibility](docs/REPRODUCIBILITY.md)
+- [Milestone handoffs](docs/HANDOFFS.md)
+- [Studio setup](studio/README.md)
+- [M5 final report](reports/m5/M5_final_report.md)
+- [M5 presentation](reports/m5/WARDIQ_Milestone5_Presentation.pptx)
 
 ---
 
-<div align="center">
-
-**WARDIQ · DEPI · Microsoft Machine Learning Engineer**
+**WARDIQ · DEPI · Microsoft Machine Learning Engineer Track**
 
 *From clothing data to explainable, personalized wardrobe recommendations.*
-
-</div>
