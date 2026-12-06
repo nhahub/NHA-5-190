@@ -30,7 +30,7 @@ The following technical qualifications are not superseded merely by the merge:
 4. Product matching remains a validated structured-record handoff, not a live retailer/catalog integration.
 5. Historical test counts and environment-specific collection limitations should retain their original dates and invocation context.
 
-For the authoritative consolidated description of the completed M5 delivery, use [the final M5 report](../../reports/m5/M5_final_report.md) and [the repository README](../../README.md). This file remains the technical integration-contract and reproduction reference.
+For the authoritative consolidated description of the completed M5 delivery, use [the final M5 report](../../WARDIQ_DOCUMENTATION.md) and [the repository README](../../README.md). This file remains the technical integration-contract and reproduction reference.
 
 ---
 

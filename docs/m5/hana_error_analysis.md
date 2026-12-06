@@ -312,4 +312,4 @@ The 18-palette sample verification must not be presented as a successful reprodu
 
 These findings should be resolved before claiming complete dataset-backed end-to-end acceptance.
 
-**Reference:** `reports/m5/M5_final_report.md`, `notebooks/wardiq_m5_demo.ipynb`, PR #41.
+**Reference:** `WARDIQ_DOCUMENTATION.md`, `notebooks/wardiq_m5_demo.ipynb`, PR #41.

@@ -1,12 +1,12 @@
 # WARDIQ documentation
 
-[Project home](../README.md) · [Run Studio](../studio/DOCKER_RELEASE.md) · [Final report](../reports/m5/M5_final_report.md)
+[Project home](../README.md) · [Run Studio](../studio/DOCKER_RELEASE.md) · [Final report](../WARDIQ_DOCUMENTATION.md)
 
 ## Choose a path
 
 | Goal | Recommended reading |
 |---|---|
-| Present or review the project | [Final report](../reports/m5/M5_final_report.md), [presentation](../reports/m5/WARDIQ_Milestone5_Presentation.pptx), [evaluation evidence](m5/README.md) |
+| Present or review the project | [Final report](../WARDIQ_DOCUMENTATION.md), [presentation](../WARDIQ_PRESENTATION.pptx), [evaluation evidence](m5/README.md) |
 | Understand the implemented interfaces | [System integration](integration/system_integration.md), [shared contracts](CONTRACTS.md) |
 | Run and operate the application | [Docker release](../studio/DOCKER_RELEASE.md), [Studio development](../studio/README.md) |
 | Reproduce data preparation | [Data setup](../data/README.md), [research reproduction](REPRODUCIBILITY.md), [split report](split_report.md) |
