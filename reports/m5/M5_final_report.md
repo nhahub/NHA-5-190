@@ -1,146 +1,329 @@
-# WARDIQ Milestone 5 — Final Evaluation, Integration, Limitations & Demo Report
+# WARDIQ — Milestone 5 Final Project Report
 
-**Repository:** `nhahub/NHA-5-190`  
-**Milestone:** M5 — Final Evaluation, Documentation, Presentation & Demo  
-**Report Owner:** Omar Ahmed Fouad Abdelmotaal (`OmarAhmedFouadEG`)  
-**Baseline Commit Reviewed:** `69ca731` (integrating M1–M4 modules, PR #38 validation, PR #39 evaluation, and PR #40 consolidated evidence)  
-**Date:** December 4, 2026
+**Project:** WARDIQ — AI-Powered Clothing Understanding, Outfit Compatibility & Wardrobe Optimization
+**Repository:** [nhahub/NHA-5-190](https://github.com/nhahub/NHA-5-190)
+**Milestone:** M5 — Evaluation, Integration, Documentation, Presentation & Demo
+**Report owner:** Omar Ahmed Fouad Abdelmotaal (`OmarAhmedFouadEG`)
+**M5 completion merge:** [`dadfc12`](https://github.com/nhahub/NHA-5-190/commit/dadfc12bf8e2aa7846fcc1c74bf93423a5e7de62)
+**Repository revision reviewed:** [`1fa955d`](https://github.com/nhahub/NHA-5-190/commit/1fa955dd46da2e345cbffac52963e7e5ce975b66) — `main`, 6 December 2026
+**Report revision date:** 6 December 2026
 
 ---
 
 ## 1. Executive Summary
 
-WARDIQ is an end-to-end outfit recommendation and wardrobe optimization pipeline spanning data preprocessing, garment visual representation, pairwise compatibility modeling, context-aware personalized reranking, and wardrobe-addition utility scoring.
+WARDIQ is an integrated AI/ML project for clothing understanding, outfit compatibility estimation, personalized outfit ranking, and wardrobe-gap analysis. The project combines a reproducible ML workflow with WARDIQ Studio, a supporting application for demonstrating wardrobe and outfit workflows.
 
-This report consolidates the Milestone 5 evidence across all seven integrated components and five evaluation areas:
+The five milestones form one connected delivery:
 
-- **End-to-End Integration:** All seven pipeline stages—preprocessing, clothing understanding, compatibility, candidate generation/ranking, personalization, context scoring, and wardrobe optimization/product-matching handoff—have versioned interfaces and historical focused test coverage (**131 tests and 32 subtests**). The notebook exercises components on fixtures (`docs/integration/system_integration.md`).
-- **Evaluation Discipline:** Measured validation results (ResNet-50 category classification, Logistic Regression compatibility, and split/artifact integrity audits) are reported separately from exploratory prototypes (CLIP zero-shot/embeddings) and controlled synthetic scenario replays (personalized reranking and Wardrobe Utility Score sensitivity).
-- **Acceptance Boundaries:** Code-level interfaces and synthetic behavioral invariants pass verification, while final dataset-backed end-to-end test acceptance remains gated on approval of the verified Polyvore validation cache and identification of the exact train and test artifacts, approving provisional WUS/context weights, and supplying validated upstream context/preference producers.
+1. **M1 — Data Foundation:** dataset preparation, canonical manifests, split assignment, and integrity checks.
+2. **M2 — Clothing Understanding:** garment category signals, attribute representation, dominant color extraction, and visual embeddings.
+3. **M3 — Compatibility:** pairwise garment features, compatibility scoring, Outfit Compatibility Score (OCS), candidate generation, and ranking.
+4. **M4 — Personalization & Wardrobe Optimization:** preference-aware reranking, context scoring, wardrobe-gap analysis, Wardrobe Utility Score (WUS), and structured product-matching handoff.
+5. **M5 — Integration & Delivery:** integrated interfaces, evaluation evidence, automated verification, Studio demonstration, documentation, and handoff.
 
----
+**M5 delivery is complete in the repository.** The project has integrated the milestone components, a working Studio demonstration, documented evaluation results, and recorded automated validation across the core repository and Studio. The current `main` revision includes the M5 completion work and subsequent Studio improvements.
 
-## 2. Integrated 7-Stage ML Pipeline Architecture
+The evaluation results must be interpreted according to their actual scope. Fashion-MNIST classification, Polyvore compatibility, exploratory CLIP classification, and synthetic personalization/WUS scenarios use different populations and evaluation methods. They are complementary evidence, not interchangeable measures of one overall model accuracy.
 
-The end-to-end workflow connects Milestone 1 through Milestone 4 components via explicit data contracts (`src/wardiq/contracts.py`):
+The Studio is a demonstration and interaction layer around the project. It is not presented as a production marketplace, and the structured product-matching component does not claim to query live retailers.
 
-1. **Stage 1 — Data Ingestion, Canonical Splits & Manifest Governance (`src/wardiq/data/`)**
-   - Unifies Fashion-MNIST, Fashionpedia, and Polyvore Outfits into canonical split assignments (`data/manifests/split_manifest.csv`, 85,815 records) with strict item- and outfit-level group isolation.
-2. **Stage 2 — Clothing Understanding & Visual Representation (`src/wardiq/clothing/`, `src/wardiq/representation/`)**
-   - Extracts garment category predictions (`resnet_category.py`), dominant color palettes (`color_extraction.py`), provisional 35-label attribute targets (`configs/m2/attribute_vocabulary_v1.json`), and 512-dimensional L2-normalized CLIP embeddings (`clip_embeddings.py`, `openai/clip-vit-base-patch32` rev `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`).
-3. **Stage 3 — Pairwise Compatibility & Outfit Compatibility Score (`src/wardiq/compatibility/`)**
-   - Constructs pairwise garment features (`pair_features.py`), evaluates both a rule-based baseline (`rule_baseline.py`) and a trained Logistic Regression classifier (`scoring.py`), and aggregates pair probabilities into an Outfit Compatibility Score (`ocs.py`).
-4. **Stage 4 — Candidate Generation & Generic Ranking (`src/wardiq/compatibility/candidate_generator.py`)**
-   - Assembles valid multi-garment outfit candidates and ranks them by baseline compatibility score (`OCS`) when no user profile or context signals are present.
-5. **Stage 5 — Personalized Reranking (`src/wardiq/personalization/preferences.py`, `src/wardiq/personalization/rerank.py`)**
-   - Adjusts candidate outfit ordering using explicit user color/style preferences while renormalizing weights over available signals so cold-start users retain exact baseline ordering.
-6. **Stage 6 — Evidence-Based Context Scoring (`src/wardiq/personalization/context.py`)**
-   - Evaluates timezone-aware context inputs (`configs/m4/context_scoring_v1.json`) across five supported dimensions (`season`, `occasion`, `weather_condition`, `temperature_c`, `formality`), excluding unprovided dimensions without fabricating labels and flagging synthetic provenance (`contains_synthetic`).
-7. **Stage 7 — Wardrobe Optimization (`WUS`) & Product-Matching Handoff (`src/wardiq/personalization/gap_analysis.py`, `src/wardiq/wardrobe/wus.py`, `src/wardiq/personalization/wus_integration.py`, `src/wardiq/personalization/product_matching.py`)**
-   - Computes wardrobe coverage gaps (`incremental_useful_combinations`, `redundancy_score`, `avg_ocs`), scores candidate additions via the Wardrobe Utility Score (`configs/m4/wus.json`), and joins records by `candidate_item_id` into Draft 2020-12 validated product-matching payloads (`configs/m4/product_match_spec_v1.json`) while preserving independent component `config_ref` provenance.
+## 2. System Architecture
 
----
+WARDIQ is organized as seven connected processing stages.
 
-## 3. Consolidated End-to-End Evaluation Results
+### Stage 1 — Data Foundation and Canonical Splits
 
-### 3.1 Summary Matrix Across All Five Evaluation Areas
+**Main area:** `src/wardiq/data/`, `data/manifests/`
 
-| Evaluation Area | Dataset / Population | Key Metric(s) | Evidence Type & Status | Reference |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Clothing Classification** | Fashion-MNIST validation (`6,000` items)<br>Real garments (`18` exploratory items) | Fine-tuned ResNet-50: **89.93% acc**, **0.9002 macro-F1** (vs. **83.47% / 0.8331** baseline)<br>CLIP ViT-B/32 zero-shot: **66.7% acc (12/18)**, **0.599 macro-F1** | Measured on Fashion-MNIST; exploratory cross-source sample on real garments | [CV & M2 Evaluation](hayat_evaluation.md) |
-| **2. Compatibility** | Polyvore disjoint validation (`67,869` pairs: `33,956` pos, `33,913` neg) | Logistic Regression: **0.6628 ROC-AUC**, **0.6740 F1** (at validation threshold `0.3168`) | Measured validation handoff; matched rule-vs-LR & held-out test run pending | [LR Handoff](../../M3_LOGISTIC_REGRESSION_HANDOFF.md) |
-| **3. Ranking** | `6` candidate outfits across `5` controlled scenarios | Cold-start rank change: **0/6** ($\rho = \mathbf{1.000}$)<br>Red preference rank change: **6/6** ($\rho = \mathbf{-0.829}$, Top-3 overlap `0/3`) | Controlled synthetic replay; relevance-labeled universe required for NDCG/Precision@K | [Final Acceptance](../../docs/m5/ziad_final_evaluation.md) |
-| **4. Personalization & Context** | `5` synthetic user/context scenarios + schema contract tests | **37/37** focused unit/integration tests passed; strict rejection of unknown context keys; null fallback when no evidence exists | Code-level & synthetic behavioral verification; real-user evaluation pending | [Validation Report](../m5_validation/validation_report_verified.md) |
-| **5. Wardrobe Utility (`WUS`)** | `5` scorable + `1` unscorable candidate + `10` weight perturbations (`±50%`) | Top item: `white_sneakers` (**0.7790**); redundant `black_tee_again` (**-0.1300**); `unknown_item` (`null`); **0/10** Top-1 flips | Controlled synthetic sensitivity replay under proposed `v0.1.0` defaults | [WUS Design](../../docs/m4/wus.md) |
+- Organizes Fashion-MNIST, Fashionpedia, and Polyvore Outfits data.
+- Uses canonical manifests and split assignments to preserve source identity and split provenance.
+- The documented canonical split inventory contains 85,815 records.
+- Split integrity checks report no duplicate IDs, missing assignments, or group leakage under the documented manifest policy.
+- Image-level near-duplicate leakage is a separate question from ID/group leakage and should not be conflated with those checks.
 
----
+### Stage 2 — Clothing Understanding and Visual Representation
 
-### 3.2 Stage-by-Stage Detailed Evidence
+**Main areas:** `src/wardiq/clothing/`, `src/wardiq/representation/`
 
-#### A. Clothing Understanding, Attributes, Color & Embeddings (M2)
-- **Category Models:** Fine-tuning ResNet-50 on Fashion-MNIST improved validation accuracy by **+6.46 percentage points** (`83.47%` $\rightarrow$ `89.93%`) and macro-F1 by **+0.0671** (`0.8331` $\rightarrow$ `0.9002`). Because Fashionpedia and Polyvore are assigned as validation-only splits in M1, ResNet-50 was not trained on real-garment photography and must not be compared directly against the 18-item CLIP zero-shot diagnostic (`7/13` Fashionpedia, `5/5` Polyvore).
-- **Attribute Targets:** `python scripts/tasks.py attributes` verified `46` Fashionpedia validation rows across a `35`-label provisional vocabulary (`v1.0.0`) containing `87` observed positives, `1,523` masked/unknown positions, `0` established negatives, and `0` validation errors.
-- **Color Extraction:** Sample verification (`56` garment rows) yielded `18` valid palettes (`13` Fashionpedia, `5` Polyvore), `38` mask/eligibility exclusions, and `0` execution errors, with exact serial-vs-parallel parity across 8 real items. Separately, `verification/delivery_report.json` logs `50,567` training palettes with full-population visual approval still open.
-- **CLIP Prototype Embeddings:** The `(23, 512)` `float32` embedding prototype (`13` Fashionpedia, `5` Polyvore, `5` Fashion-MNIST smoke items) verified L2 unit norms (`0.99999988`–`1.0`) and yielded a mean top-3 cosine similarity of `0.7742` across `54` real-garment query-neighbor pairs (`5/54` raw category string matches).
+The garment representation combines:
 
-#### B. Pairwise Compatibility & Split Hygiene (M3)
-- **Leakage-Free Splits:** Eyad's reproducibility audit (`reports/m5/reproducibility_audit.md`) verified **0 shared source item IDs** and **0 shared source outfit IDs** across all splits in `artifacts/m3/compatibility_data/handoff_v1`:
-  - **Train:** `125,518` positive / `125,490` negative pairs (`50,567` distinct items)
-  - **Validation:** `33,956` positive / `33,913` negative pairs (`14,416` distinct items)
-  - **Test (Held-Out):** `165,313` positive / `165,311` negative pairs (`70,035` distinct items)
-- **Model Performance:** The Logistic Regression compatibility model achieved **0.6628 ROC-AUC** and **0.6740 F1** on the `67,869` validation pairs (`threshold = 0.3168`).
+- Category predictions from the ResNet-50 classification workflow.
+- Provisional attribute targets using the versioned 35-label vocabulary.
+- Dominant color palettes extracted in LAB color space.
+- 512-dimensional, L2-normalized CLIP visual embeddings.
 
-#### C. Controlled Personalization & Context Reranking Replay (M4)
-Replaying `configs/m4/rerank_scenarios.json` across six candidate outfits (`o1`–`o6`) confirms deterministic responsiveness to available signals:
+The attribute handoff preserves unknown/masked labels as unknown; it does not convert them into negative labels. This distinction is important when interpreting the attribute evidence.
 
-| Scenario | Resulting Rank Order | Outfits Moved | Mean Abs. Rank Change | Top-3 Overlap vs. Generic | Spearman $\rho$ vs. Generic |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| `cold_start` | `o1, o2, o3, o4, o5, o6` | 0 | 0.000 | 3/3 | `1.000` |
-| `likes_black` | `o1, o3, o2, o4, o5, o6` | 2 | 0.333 | 3/3 | `0.943` |
-| `rainy_day_only` | `o1, o2, o4, o3, o5, o6` | 2 | 0.333 | 2/3 | `0.943` |
-| `likes_red_partial_context` | `o5, o6, o4, o2, o1, o3` | 6 | 3.000 | 0/3 | `-0.771` |
-| `likes_red` | `o6, o5, o4, o2, o1, o3` | 6 | 3.000 | 0/3 | `-0.829` |
+### Stage 3 — Pairwise Compatibility and OCS
 
-#### D. Wardrobe Utility Score (`WUS`) & Weight Sensitivity (M4)
-Using `configs/m4/wus.json` (`v0.1.0` proposed defaults: $w_n=0.30, w_c=0.30, w_p=0.20, w_{se}=0.20, w_r=0.25$, $\Delta n_{\text{cap}}=20$):
+**Main area:** `src/wardiq/compatibility/`
 
-$$\text{WUS} = w_n \cdot \delta_n + w_c \cdot \text{avg\_ocs} + w_p \cdot \text{preference} + w_{se} \cdot \text{season} - w_r \cdot \text{redundancy}$$
+- Builds pairwise garment features.
+- Includes a rule-based compatibility baseline and a Logistic Regression compatibility model.
+- Produces pairwise compatibility estimates and aggregates them into an Outfit Compatibility Score (OCS).
+- Uses the compatibility data handoff and split metadata to keep training, validation, and test populations distinct.
 
-| Rank | Candidate ID | WUS Score | Scoring Status & Behavioral Takeaway |
-| :---: | :--- | :---: | :--- |
-| 1 | `white_sneakers` | **0.7790** | `complete` — high combinatorial gain + low redundancy |
-| 2 | `linen_shirt_no_season` | **0.5725** | `partial` — missing `season` omitted; positive weights renormalized |
-| 3 | `cozy_cardigan` | **0.5550** | `complete` — balanced compatibility and utility |
-| 4 | `denim_jacket` | **0.4535** | `complete` — moderate utility |
-| 5 | `black_tee_again` | **-0.1300** | `complete` — penalized below zero due to high wardrobe redundancy |
-| — | `unknown_item` | **`null`** | `unscorable` — zero valid positive components; safely excluded |
+### Stage 4 — Candidate Generation and Generic Ranking
 
-- **Sensitivity Stability:** Varying each of the 5 weights independently by `0.5x` and `1.5x` (`10` total runs) changed ordering in **4/10** runs—exclusively swapping the close middle pair (`linen_shirt_no_season` at `0.5725` vs. `cozy_cardigan` at `0.5550`)—while producing **0/10** Top-1 changes (`white_sneakers` remained #1 and `black_tee_again` remained last across all runs).
+**Main area:** `src/wardiq/compatibility/candidate_generator.py`
 
----
+- Assembles valid outfit candidates from garment combinations.
+- Scores and ranks candidates using the compatibility/OCS layer.
+- Provides the generic baseline ranking before user preferences or contextual evidence are applied.
 
-## 4. Error Analysis & System Limitations
+### Stage 5 — Preference-Aware Reranking
 
-### 4.1 Common Failure Cases & Edge-Case Behavior
-1. **Background Clutter & Approximate Taxonomy Mapping in Zero-Shot CLIP:** All `6/18` zero-shot classification errors occurred on Fashionpedia street/editorial crops (`7/13` correct) compared to `5/5` on clean studio Polyvore product images, compounded by `3/18` approximate taxonomy mappings.
-2. **Strict Mask/Crop Filtering in Color Extraction:** On the `56`-row garment sample manifest, `38` rows were excluded (`usable_derivative=False`) due to missing/unusable segmentation masks or crops, leaving `18` valid sample rows.
-3. **Near-Tie Sensitivity in WUS Ranking:** Candidates separated by `< 0.02` WUS points (`linen_shirt_no_season` vs. `cozy_cardigan`) invert order under $\pm 50\%$ single-weight perturbations, whereas high-utility (`white_sneakers`) and redundant (`black_tee_again`) extremes remain invariant.
-4. **Strict Schema Enforcement on Malformed Context Inputs:** Passing unrecognized keys or unsupported categorical values to `ContextScorer.score(...)` raises `ValueError("Unsupported context fields")` rather than silently ignoring malformed payloads.
+**Main areas:** `src/wardiq/personalization/preferences.py`, `src/wardiq/personalization/rerank.py`
 
-### 4.2 Dataset Limitations
-- **Validation-Only Real-Garment Splits:** Fashionpedia and Polyvore are designated validation-only in M1; no real-garment training split is available to fine-tune ResNet-50 or train supervised attribute models.
-- **Unlabeled Negatives in Attribute Targets:** The `46`-row Fashionpedia attribute handoff contains `1,523` unknown/masked positions and `0` verified negative labels, blocking supervised attribute metrics (`0` training-supported labels).
-- **Absence of Relevance & User Interaction Ground Truth:** No human relevance judgments exist for retrieval NDCG/Precision@K, nor real-user click/wear logs for online personalization or WUS calibration.
+- Applies explicit user preference signals to candidate ranking.
+- Renormalizes available signal weights when some signals are absent.
+- Preserves the generic ordering for cold-start cases where no usable preference evidence is supplied.
+- Keeps display ordering distinct from underlying model ranking where the Studio offers optional presentation-oriented variety.
 
-### 4.3 Generalization Risks
-- **Synthetic-to-Real Domain Shift:** Fashion-MNIST (`28x28` grayscale icons) performance (`89.93%` ResNet-50) does not transfer to high-resolution real-world garment photos.
-- **Unvalidated Upstream Context Producers:** M2 does not yet supply validated `season`, `formality`, `occasion`, or `weather` predictions; activating real-world context reranking before producer validation risks propagating missing or noisy signals.
-- **Provisional Heuristic Weights:** Current context weights (`1.0` per dimension) and WUS parameters (`0.30/0.30/0.20/0.20`, penalty `0.25`, `delta_n_cap=20`) are proposed defaults awaiting empirical tuning on real wardrobes.
+### Stage 6 — Context Scoring
 
-### 4.4 Technical & Governance Constraints
-- **Polyvore cache provenance:** Both archived producer scripts matched their recorded hashes. The archived verifier checked all 14,657 validation records. Team approval, separate training/test artifacts, and a recorded integrated final run remain pending.
-- **Windows CRLF vs. LF Checksum Variance:** `data/manifests/garment_manifest.csv` exhibits byte-level hash differences between Windows CRLF working-tree copies (`b6e18995...`) and Git LF exports (`4f95712c...`), plus an unverified `artifacts_m5.zip` copy (`75d345...`); canonical manifests must be verified via LF-normalized SHA-256 (`docs/audit/ARTIFACT_POLICY.md`).
-- **Environment & Catalog Scope:** Full `pytest` collection requires optional `pyarrow` (`tests/test_m3_compatibility_data.py`), and `product_matching.py` validates structured Draft 2020-12 handoff records without live retailer API queries or URL synthesis.
+**Main area:** `src/wardiq/personalization/context.py`
 
----
+The context scorer accepts supported, source-labelled evidence across:
 
-## 5. Reproducibility & Verification Runbook
+- Season
+- Occasion
+- Weather condition
+- Temperature
+- Formality
 
-Run all verification commands from the repository root (`nhahub/NHA-5-190`) on Python 3.12:
+It scores supplied evidence, excludes missing dimensions rather than inventing values, and exposes synthetic provenance. A context score is not itself a validated prediction of season, occasion, weather, or formality; those values must come from explicit evidence producers.
 
-```powershell
-# 1. Verify canonical splits, taxonomy, artifact policy, and documentation links
+### Stage 7 — Wardrobe Gap Analysis, WUS, and Product-Matching Handoff
+
+**Main areas:** `src/wardiq/personalization/gap_analysis.py`, `src/wardiq/wardrobe/wus.py`, `src/wardiq/personalization/wus_integration.py`, `src/wardiq/personalization/product_matching.py`
+
+- Analyzes wardrobe coverage and identifies potential gaps.
+- Computes candidate utility using the Wardrobe Utility Score.
+- Joins gap-analysis and WUS evidence using stable candidate identifiers.
+- Preserves independent configuration references for the gap-analysis and WUS components.
+- Validates structured product-matching records against the Draft 2020-12 schema.
+
+The product-matching handoff produces validated structured records. It does not perform live retailer searches, guarantee product availability, or synthesize retailer URLs.
+
+## 3. Evaluation Results
+
+### 3.1 Summary
+
+| Area | Evaluation population | Reported result | Correct interpretation |
+|---|---|---|---|
+| ResNet-50 category classification | 6,000 Fashion-MNIST validation items | 89.93% accuracy; 0.9002 macro-F1 | Measured Fashion-MNIST result |
+| ResNet-50 baseline | Same 6,000 Fashion-MNIST validation items | 83.47% accuracy; 0.8331 macro-F1 | Baseline for the Fashion-MNIST experiment |
+| CLIP ViT-B/32 zero-shot classification | 18 exploratory real-garment items: 13 Fashionpedia, 5 Polyvore | 12/18 correct; 66.7% accuracy; 0.599 macro-F1 | Small exploratory cross-source sample, not a representative benchmark |
+| Logistic Regression compatibility | 67,869 Polyvore validation pairs | 0.6628 ROC-AUC; 0.6740 F1 at threshold 0.3168 | Validation result for the documented compatibility handoff |
+| Preference/context reranking | Six candidate outfits across five controlled scenarios | Cold-start preserved baseline order; preference scenarios changed ranking as expected | Controlled synthetic scenario replay |
+| WUS | Five scorable and one unscorable synthetic candidate; ten weight perturbations | `white_sneakers` ranked first at 0.7790; `unknown_item` returned null; 0/10 Top-1 changes | Synthetic behavior and sensitivity check, not real-wardrobe effectiveness |
+
+These metrics are not directly comparable because their datasets, sample sizes, labels, and evaluation protocols differ.
+
+### 3.2 Category Classification
+
+The fine-tuned ResNet-50 improved Fashion-MNIST validation accuracy from 83.47% to 89.93%, a gain of 6.46 percentage points. Macro-F1 improved from 0.8331 to 0.9002.
+
+The CLIP ViT-B/32 zero-shot diagnostic classified 12 of 18 exploratory garment images correctly. All six errors occurred in the Fashionpedia portion of the sample (7/13 correct); all five Polyvore examples were classified correctly (5/5). The sample covers eight of eleven taxonomy categories and includes approximate taxonomy mappings. It should therefore be described as exploratory evidence rather than a representative real-garment performance estimate.
+
+The ResNet-50 and CLIP results use different populations and must not be presented as a head-to-head model comparison.
+
+### 3.3 Attribute Targets
+
+The reproduced attribute handoff contains:
+
+- 46 Fashionpedia validation annotations.
+- A provisional 35-label vocabulary, version 1.0.0.
+- 87 observed positive positions.
+- 1,523 unknown/masked positions.
+- Zero established known-negative positions.
+- Zero target/mask validation errors.
+
+The output demonstrates target construction and validation. It does not provide supervised attribute-prediction accuracy or establish a trained attribute checkpoint. Unknown positions remain masked rather than being interpreted as negatives.
+
+### 3.4 Color Extraction
+
+The documented 56-row sample produced:
+
+- 18 successful palette extractions.
+- 38 eligibility/mask/crop exclusions.
+- Zero execution failures.
+- 13 successful Fashionpedia crops and 5 successful Polyvore product photos.
+- Exact serial/parallel palette agreement across the eight-item parity check.
+
+A separate delivery record reports 50,567 training palettes. These are separate pieces of evidence: the 56-row sample should not be described as full-dataset coverage, and the training-palette count should not be described as a visual-quality score.
+
+### 3.5 Embedding Diagnostic
+
+The documented prototype contains 23 L2-normalized `float32` embeddings of dimension 512:
+
+- 13 Fashionpedia items.
+- 5 Polyvore items.
+- 5 Fashion-MNIST smoke-test items.
+
+The recorded 54 real-garment query-neighbor pairs have mean top-3 cosine similarity of 0.7742 and 5/54 raw category-string matches. These values describe an exploratory embedding diagnostic; they are not retrieval precision or human relevance metrics.
+
+### 3.6 Compatibility Model and Split Integrity
+
+The Logistic Regression compatibility handoff reports 0.6628 ROC-AUC and 0.6740 F1 on 67,869 Polyvore validation pairs, using a validation threshold of 0.3168.
+
+The split audit records the following pair counts:
+
+| Split | Positive pairs | Negative pairs | Distinct items |
+|---|---:|---:|---:|
+| Train | 125,518 | 125,490 | 50,567 |
+| Validation | 33,956 | 33,913 | 14,416 |
+| Test | 165,313 | 165,311 | 70,035 |
+
+The audit reports zero shared source item IDs and zero shared source outfit IDs across train, validation, and test. It also reports zero duplicate unordered pairs and zero wrong-split/prefix records in the checked handoff.
+
+The compatibility metric stated above is a validation result. It should not be relabelled as held-out test performance.
+
+### 3.7 Personalization and Context Scenarios
+
+The controlled reranking replay uses six candidate outfits (`o1`–`o6`) and five synthetic scenarios:
+
+| Scenario | Resulting order | Outfits moved | Top-3 overlap vs. generic | Spearman ρ |
+|---|---|---:|---:|---:|
+| `cold_start` | `o1, o2, o3, o4, o5, o6` | 0 | 3/3 | 1.000 |
+| `likes_black` | `o1, o3, o2, o4, o5, o6` | 2 | 3/3 | 0.943 |
+| `rainy_day_only` | `o1, o2, o4, o3, o5, o6` | 2 | 2/3 | 0.943 |
+| `likes_red_partial_context` | `o5, o6, o4, o2, o1, o3` | 6 | 0/3 | -0.771 |
+| `likes_red` | `o6, o5, o4, o2, o1, o3` | 6 | 0/3 | -0.829 |
+
+The replay demonstrates that the ranking responds to the supplied synthetic signals and that cold-start behavior preserves the generic order. It is not a real-user preference study and does not establish user satisfaction or online recommendation quality.
+
+### 3.8 Wardrobe Utility Score
+
+The documented WUS configuration (`v0.1.0`) uses proposed weights:
+
+- New outfit utility: 0.30
+- Average OCS: 0.30
+- Preference: 0.20
+- Season: 0.20
+- Redundancy penalty: 0.25
+- `delta_n_cap`: 20
+
+The score is:
+
+\[
+\mathrm{WUS} =
+w_n\delta_n +
+w_c\mathrm{avg\_ocs} +
+w_p\mathrm{preference} +
+w_{se}\mathrm{season} -
+w_r\mathrm{redundancy}
+\]
+
+The synthetic example ranked `white_sneakers` first (0.7790), followed by `linen_shirt_no_season` (0.5725), `cozy_cardigan` (0.5550), `denim_jacket` (0.4535), and `black_tee_again` (-0.1300). `unknown_item` was unscorable and returned a null score.
+
+Under ten single-weight perturbations, the ordering changed in four runs, limited to the close middle pair; the Top-1 candidate did not change. This is a controlled sensitivity result, not empirical calibration against real wardrobes.
+
+## 4. WARDIQ Studio Demonstration
+
+The repository includes WARDIQ Studio as a supporting application, with:
+
+- React and TypeScript frontend.
+- FastAPI backend.
+- SQLite-backed accounts and private wardrobes.
+- User and admin workflows.
+- Validated garment uploads.
+- Saved outfits and feedback.
+- Integration with the M2–M4 workflow and validated gap/WUS records.
+- Sample gallery, outfit comparison, guided presentation mode, and demo wardrobe variety.
+- Today's Outfit, Wear Log, Style This Piece, bulk upload, Trip Planner, and Style Quiz features.
+- Docker configuration and persistent-volume handling.
+
+The Studio demonstrates user-facing workflows around the ML project. It does not change the core ML scores, and its optional display variety ordering remains distinct from model ranking.
+
+Weather selection in the Studio is manual garment-tag context, not a live weather API. Model weights and private user data are not committed to the repository. Trusted LR/CLIP assets remain external, and unavailable/provisional category or attribute model labels must remain explicit where approved checkpoints are not present.
+
+## 5. Verification and Testing Evidence
+
+The repository records validation at specific merged pull-request revisions. The figures below are reported evidence from those revisions; they should not be added together as though every test were a unique test in one run.
+
+| Validation area | Recorded result | Evidence revision / PR |
+|---|---|---|
+| Core repository suite and subtests | 350 tests and 38 subtests passed | PR #43 and PR #44 validation |
+| Studio backend | 19 backend tests passed | PR #45 validation |
+| Studio browser journeys | 20 sequential browser tests passed, including mocked UI/race tests and real-ML journeys | PR #45 validation |
+| Frontend | Production TypeScript/Vite build passed | PR #45 validation |
+| Repository quality checks | Lint, format, type, manifest/data, and documentation-link checks passed | PR #43 and PR #44 validation |
+| Docker dependency bounds | Dockerfile updated to install project extras with pinned Studio requirements | PR #46 |
+| Docker release and mounted-volume restore | Release/restore hardening merged | PR #47 |
+
+Additional recorded PR #43 evidence includes 14 Studio backend tests and 11 sequential browser tests at that earlier revision. PR #44 records 16 Studio backend tests and 17 sequential browser tests. PR #45 supersedes those earlier Studio counts with its later 19-backend-test and 20-browser-test validation.
+
+### Reproducibility commands
+
+From the repository root, the project documents the following checks:
+
+```bash
 python scripts/tasks.py splits
 python scripts/tasks.py taxonomy
 python scripts/tasks.py artifacts
 python scripts/tasks.py links
-
-# 2. Reproduce M2 provisional attribute target handoff
 python scripts/tasks.py attributes
 
-# 3. Reproduce M4/M5 controlled reranking and WUS sensitivity replays
 python -m wardiq.personalization.rerank configs/m4/rerank_scenarios.json
 python scripts/run_wus_example.py
 
-# 4. Run focused M1-M5 integration test suite (131 passed, 32 subtests)
-python -m pytest -q tests/test_product_matching.py tests/test_gap_analysis.py tests/test_wus.py tests/test_context_scoring.py tests/test_wus_integration.py tests/test_rerank.py tests/test_preferences.py tests/test_candidate_generator.py tests/test_ocs.py tests/test_data_loaders.py tests/test_m1_integration.py
+python -m pytest -q \
+  tests/test_product_matching.py \
+  tests/test_gap_analysis.py \
+  tests/test_wus.py \
+  tests/test_context_scoring.py \
+  tests/test_wus_integration.py \
+  tests/test_rerank.py \
+  tests/test_preferences.py \
+  tests/test_candidate_generator.py \
+  tests/test_ocs.py \
+  tests/test_data_loaders.py \
+  tests/test_m1_integration.py
+```
+
+The repository's current setup and environment requirements are documented in the [README](../../README_WARDIQ.md), [reproducibility guide](../../docs/REPRODUCIBILITY.md), and [Studio guide](../../studio/README.md).
+
+## 6. Limitations and Correct Interpretation
+
+The following are evaluation-scope limitations, not statements that the M5 implementation or delivery is unfinished:
+
+1. **Dataset scope:** Fashion-MNIST classification performance does not establish performance on high-resolution real-world garment photographs.
+2. **Exploratory CLIP sample:** The 18-item sample is too small and non-representative to support a broad real-garment accuracy claim.
+3. **Attribute supervision:** The documented attribute handoff contains unknown/masked positions and no established known negatives; it supports target validation, not supervised attribute-model performance.
+4. **User relevance ground truth:** The reported reranking and WUS scenarios are synthetic. No human relevance benchmark or real-user click/wear outcome is represented by those scenario metrics.
+5. **Context evidence:** The context scorer evaluates supplied, source-labelled evidence. It does not invent missing season, occasion, weather, temperature, or formality predictions.
+6. **WUS calibration:** The WUS weights and cap are proposed configuration defaults. Synthetic sensitivity testing demonstrates implementation behavior, not empirical calibration on a representative real-wardrobe population.
+7. **Product matching:** The component validates structured product-matching handoff records; it is not a live retailer catalog or purchasing integration.
+8. **Deployment scope:** The Studio and Docker setup are part of the project delivery. A merged Docker configuration or release-preparation change should not be described as a public production deployment unless deployment evidence is separately recorded.
+
+These boundaries make the report more credible: they distinguish what the system implements and what the available experiments actually measure.
+
+## 7. Final Project Status
+
+**WARDIQ M5 delivery: complete.**
+
+The repository contains the integrated ML workflow, evaluation and reproducibility evidence, automated test coverage, WARDIQ Studio demonstration, and supporting documentation. The latest reviewed repository revision is `1fa955dd46da2e345cbffac52963e7e5ce975b66` on `main`.
+
+The M5 completion merge is `dadfc12bf8e2aa7846fcc1c74bf93423a5e7de62`. Subsequent merged changes extend and harden the Studio and Docker workflow; they do not replace the M5 completion milestone.
+
+The final presentation should communicate three things consistently:
+
+- The project implementation and M5 delivery are complete.
+- Testing and integration evidence are recorded across the core repository and Studio.
+- Model metrics and scenario results must retain their dataset, sample-size, and evidence-type qualifications.
+
+---
+
+## 8. Repository References
+
+- [Repository — `nhahub/NHA-5-190`](https://github.com/nhahub/NHA-5-190)
+- [M5 completion merge — PR #41](https://github.com/nhahub/NHA-5-190/pull/41)
+- [Studio integration — PR #43](https://github.com/nhahub/NHA-5-190/pull/43)
+- [Studio presentation improvements — PR #44](https://github.com/nhahub/NHA-5-190/pull/44)
+- [Studio smart features — PR #45](https://github.com/nhahub/NHA-5-190/pull/45)
+- [Studio Docker dependency fix — PR #46](https://github.com/nhahub/NHA-5-190/pull/46)
+- [Docker release and mounted-volume restore — PR #47](https://github.com/nhahub/NHA-5-190/pull/47)
+- [Latest reviewed `main` revision](https://github.com/nhahub/NHA-5-190/commit/1fa955dd46da2e345cbffac52963e7e5ce975b66)

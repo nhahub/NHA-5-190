@@ -1,3 +1,47 @@
+# Current status addendum — 6 December 2026
+
+> **How to read this file:** This evaluation note was originally prepared on 2 December 2026. Its experiment results, environment observations, and open evidence limitations below are a historical record of that review. They are not a statement that the overall M5 implementation or delivery is still incomplete.
+
+## Current project status
+
+The WARDIQ M5 implementation and integration have since been completed and merged. The M5 completion merge is `dadfc12bf8e2aa7846fcc1c74bf93423a5e7de62` (PR #41). Subsequent Studio integration and release work was merged through PRs #43–#47. The latest repository revision reviewed for the consolidated documentation is `1fa955dd46da2e345cbffac52963e7e5ce975b66` (6 December 2026).
+
+The recorded validation for the later Studio work includes, at the PR #45 validation revision:
+
+- 350 core repository tests and 38 subtests passed.
+- 19 Studio backend tests passed.
+- Production frontend build passed.
+- 20 sequential browser tests passed, including mocked UI/race-condition coverage and real-ML journeys.
+
+These are revision-specific recorded results. They must not be interpreted as a fresh test run on every later commit or as proof that every exploratory model metric below is a production-quality benchmark.
+
+References:
+- [M5 completion PR #41](https://github.com/nhahub/NHA-5-190/pull/41)
+- [Studio integration PR #43](https://github.com/nhahub/NHA-5-190/pull/43)
+- [Studio gallery PR #44](https://github.com/nhahub/NHA-5-190/pull/44)
+- [Studio smart-features PR #45](https://github.com/nhahub/NHA-5-190/pull/45)
+- [Docker dependency fix PR #46](https://github.com/nhahub/NHA-5-190/pull/46)
+- [Docker release and mounted-volume restore PR #47](https://github.com/nhahub/NHA-5-190/pull/47)
+- [Consolidated M5 report](M5_final_report.md)
+- [Repository README](../../README_WARDIQ.md)
+
+## Interpretation of the historical evidence gates
+
+The numbered “remaining blockers for sign-off” and “acceptance boundary” sections below describe the evidence state and local handoff state recorded on 2 December 2026. They should be retained as historical context, not presented as outstanding M5 delivery tasks.
+
+The distinctions in those sections remain important:
+
+- **Implementation/delivery completion** means the integrated M5 work and subsequent Studio/release changes were merged.
+- **Evaluation scope limitations** remain limitations of the reported experiments. For example, the 18-item CLIP result is exploratory; the Fashion-MNIST ResNet result is not a real-garment result; the attribute handoff is not an attribute-model performance evaluation; and synthetic personalization/WUS scenarios are not real-user outcome measurements.
+- **Proposed configuration values** remain proposed unless a source explicitly records approval. Completion of integration does not by itself turn proposed WUS weights or caps into empirically tuned values.
+- **Product matching** in this implementation is structured-record assembly and validation; it is not live retailer/catalog search.
+- **Context scoring** scores supplied, source-labelled evidence; it does not infer missing context labels.
+
+For the authoritative consolidated M5 delivery status, architecture, validation evidence, and limitations, use `reports/m5/M5_final_report.md`. This evaluation note remains the detailed historical record of Hayat's category, attribute, color, embedding, cross-dataset, and product-matching work.
+
+---
+
+
 # M5 Evaluation — Hayat
 
 **Scope:** Category, attribute, color, embedding, and cross-dataset evaluation  
@@ -73,7 +117,7 @@ The current split does not provide Fashionpedia or Polyvore training data. The 1
 - Focused M4/M5 integration suite (gap analysis, product matching, WUS, context scoring, WUS adapter, reranking, preferences, candidate generation, OCS, data loaders and M1 integration) — **131 passed, 32 subtests passed**.
 - Full `python -m pytest -q` — collection blocked in this preparation environment: `pyarrow` is absent, and the `scripts` namespace was not importable for two script-oriented tests under this invocation. This is an environment/collection limitation, not a full-suite pass.
 
-## 7. Remaining blockers for sign-off
+## 7. Historical evidence gates recorded on 2 December 2026
 
 1. Obtain the approved common evaluation population and cross-dataset taxonomy mapping.
 2. Obtain or approve a real-garment training split before attempting real-garment ResNet or attribute-model training.

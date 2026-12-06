@@ -1,3 +1,40 @@
+# Current status addendum — 6 December 2026
+
+> **How to read this file:** This handoff records the local M4/M5 integration state as it stood on 2 December 2026. Its historical statements about unmerged branches, review permissions, and pending owner decisions must not be read as the current repository status.
+
+## Current project status
+
+The M5 integration was subsequently completed and merged in [PR #41](https://github.com/nhahub/NHA-5-190/pull/41), merge commit `dadfc12bf8e2aa7846fcc1c74bf93423a5e7de62`. The later Studio integration, gallery, smart-features, Docker dependency, and Docker release changes were merged in [PR #43](https://github.com/nhahub/NHA-5-190/pull/43), [PR #44](https://github.com/nhahub/NHA-5-190/pull/44), [PR #45](https://github.com/nhahub/NHA-5-190/pull/45), [PR #46](https://github.com/nhahub/NHA-5-190/pull/46), and [PR #47](https://github.com/nhahub/NHA-5-190/pull/47).
+
+At the PR #45 validation revision, the recorded checks included 350 core repository tests plus 38 subtests, 19 Studio backend tests, a successful production frontend build, and 20 sequential browser tests. These results are tied to the recorded PR validation revision; they are not a claim that a fresh CI run was performed on every later commit.
+
+## What remains true about the technical contract
+
+The integration design documented below remains the reference for the M4/M5 handoff:
+
+- Gap-analysis and WUS remain independent components with independent configuration provenance.
+- Context scoring operates on explicitly supplied, source-labelled evidence. Missing evidence is not fabricated or silently imputed.
+- The WUS adapter preserves the distinction between aggregate context score and an explicit season score.
+- Product-matching assembly joins records by stable candidate identity, checks wardrobe identity, preserves optional M2 attributes only when supplied, and validates the structured record against the versioned schema.
+- The product-matching contract does not claim live retailer search, live catalog ranking, or real-time product availability.
+
+## Status language to apply to the historical sections below
+
+Where the original text says a teammate branch or PR “is not merged,” “remains upstream and unmerged,” or that the integration “does not claim” the overall M5 work is complete, read that as a statement about the **2 December 2026 local handoff snapshot only**. Those statements are superseded by the later merged PRs listed above.
+
+The following technical qualifications are not superseded merely by the merge:
+
+1. Proposed WUS weights and `delta_n` cap should still be called proposed unless an approval record is available.
+2. Synthetic context/persona examples must remain labelled synthetic; they are not real-world outcome evidence.
+3. Context scoring does not supply missing upstream evidence or infer season, occasion, weather, or formality labels.
+4. Product matching remains a validated structured-record handoff, not a live retailer/catalog integration.
+5. Historical test counts and environment-specific collection limitations should retain their original dates and invocation context.
+
+For the authoritative consolidated description of the completed M5 delivery, use [the final M5 report](../m5/M5_final_report.md) and [the repository README](../../README_WARDIQ.md). This file remains the technical integration-contract and reproduction reference.
+
+---
+
+
 # M4/M5 Integration Handoff — Gap, Context, WUS and Product Matching
 
 ## Status
