@@ -1,3 +1,5 @@
+> Historical M2 evaluation notes. Measurements and missing-input statements describe this report's original scope; see [current evaluation evidence](../m5/README.md) for later work.
+
 # M2 evaluation: what is measured, what fails, how errors reach M3
 
 Owner: Asmaa. Taxonomy `1.0.0`, manifest `clean_manifest.csv` (85,815 rows). Results: `docs/m2/evaluation_results.json`.

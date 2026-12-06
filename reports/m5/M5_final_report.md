@@ -284,7 +284,7 @@ python -m pytest -q \
   tests/test_m1_integration.py
 ```
 
-The repository's current setup and environment requirements are documented in the [README](../../README_WARDIQ.md), [reproducibility guide](../../docs/REPRODUCIBILITY.md), and [Studio guide](../../studio/README.md).
+The repository's current setup and environment requirements are documented in the [README](../../README.md), [reproducibility guide](../../docs/REPRODUCIBILITY.md), and [Studio guide](../../studio/README.md).
 
 ## 6. Limitations and Correct Interpretation
 

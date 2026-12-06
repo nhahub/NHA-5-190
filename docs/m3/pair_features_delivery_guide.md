@@ -1,3 +1,5 @@
+> Original delivery instructions, retained as handoff evidence. Paths in commands are relative to the repository or extracted delivery root, not this document's folder. See [M3 documentation](README.md) for the integrated code.
+
 # Hayat's M3 work: masked pair features and training extraction
 
 Prepared by Eyad with Codex to help with Hayat's assigned M3 work. The original
