@@ -195,12 +195,15 @@ def cmd_restore(args: argparse.Namespace) -> int:
     finally:
         src_conn.close()
 
-    if storage_dir.exists():
-        shutil.rmtree(storage_dir)
+    # Keep the storage root: Docker volumes cannot have their mount point removed.
+    storage_dir.mkdir(parents=True, exist_ok=True)
+    for child in storage_dir.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
     if src_uploads.exists():
-        shutil.copytree(src_uploads, storage_dir)
-    else:
-        storage_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_uploads, storage_dir, dirs_exist_ok=True)
 
     file_count = sum(1 for p in storage_dir.rglob("*") if p.is_file())
     print(f"Restored database to {db_path} and {file_count} photo files to {storage_dir}.")

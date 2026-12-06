@@ -102,6 +102,10 @@ Open **http://127.0.0.1:8000** in your browser.
 
 ## 2B. Run with Docker (Single Local Address: `http://127.0.0.1:8000`)
 
+**Published image:** use [the Docker release guide](DOCKER_RELEASE.md) and `docker compose -f compose.release.yaml up -d --wait` after pulling. This keeps persistent storage and does not build from source. For Docker Hub Overview text, use [DOCKER_HUB_README.md](DOCKER_HUB_README.md).
+
+The commands below describe the alternative source-build workflow.
+
 `studio/Dockerfile`, `studio/Dockerfile.dockerignore`, and `studio/compose.yaml` build directly from the repository checkout (`context: ..`, `dockerfile: studio/Dockerfile`) and serve both the built SPA and FastAPI at **http://127.0.0.1:8000**.
 
 - **Bundled immutable assets (copied into image):** WARDIQ package (`pyproject.toml`, `src/`, `configs/`), Studio backend (`studio/backend/app/`), demo seed images (`studio/backend/seed_assets/`), curated sample-gallery images (`studio/demo_upload_samples/`), asset manifest (`studio/ASSET_SOURCES.md`), and the compiled React SPA (`/app/frontend_dist`).
