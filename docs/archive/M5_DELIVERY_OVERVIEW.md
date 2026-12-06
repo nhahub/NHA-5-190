@@ -1,3 +1,5 @@
+> Historical snapshot. Preserved for traceability; use the [current project README](../../README.md) and [documentation index](../README.md) for navigation. Status statements below refer to the original document.
+
 # WARDIQ
 
 **AI-powered clothing understanding, outfit compatibility, personalized recommendation, and wardrobe optimization**
@@ -41,7 +43,7 @@ flowchart LR
 | Preference/context reranking | **Cold-start order preserved** | Controlled synthetic scenarios |
 | WUS sensitivity | **0/10 Top-1 changes** | Controlled synthetic candidates and weight perturbations |
 
-These results come from different datasets and evaluation settings and are not directly comparable. Synthetic scenario results demonstrate component behavior, not real-user recommendation quality. See the [M5 final report](reports/m5/M5_final_report.md) for methodology, denominators, limitations, and test evidence.
+These results come from different datasets and evaluation settings and are not directly comparable. Synthetic scenario results demonstrate component behavior, not real-user recommendation quality. See the [M5 final report](../../reports/m5/M5_final_report.md) for methodology, denominators, limitations, and test evidence.
 
 ## WARDIQ Studio
 
@@ -49,7 +51,7 @@ The Studio is a supporting demonstration layer around the ML workflow. It includ
 
 The Studio demonstrates workflows; it is not a production marketplace. The product-matching component validates structured records and does not query live retailers or invent product URLs.
 
-See the [Studio guide](studio/README.md) for setup and operation.
+See the [Studio guide](../../studio/README.md) for setup and operation.
 
 ## Quick start
 
@@ -61,7 +63,7 @@ python scripts/validate_repository.py
 python -m pytest
 ```
 
-Use the Python version and dependency instructions documented in the repository. Dataset-dependent experiments require the local datasets and artifacts described in [data setup](data/README.md) and the [reproducibility guide](docs/REPRODUCIBILITY.md). Raw datasets, model weights, private databases, uploads, and secrets are not committed.
+Use the Python version and dependency instructions documented in the repository. Dataset-dependent experiments require the local datasets and artifacts described in [data setup](../../data/README.md) and the [reproducibility guide](../REPRODUCIBILITY.md). Raw datasets, model weights, private databases, uploads, and secrets are not committed.
 
 ## Verification
 
@@ -99,17 +101,17 @@ See [PR #43](https://github.com/nhahub/NHA-5-190/pull/43), [PR #44](https://gith
 | Hana Emad El Din Shazly | Personalization and optimization |
 | Asmaa Tamer | Evaluation, documentation, and integration |
 
-See [team ownership](docs/team/OWNERSHIP.md), [handoff checklist](docs/HANDOFFS.md), and [contribution rules](CONTRIBUTING.md).
+See [team ownership](../team/OWNERSHIP.md), [handoff checklist](../HANDOFFS.md), and [contribution rules](../../CONTRIBUTING.md).
 
 ## Key documentation
 
-- [System architecture](docs/architecture/system-overview.md)
-- [Data setup](data/README.md)
-- [Reproducibility](docs/REPRODUCIBILITY.md)
-- [Milestone handoffs](docs/HANDOFFS.md)
-- [Studio setup](studio/README.md)
-- [M5 final report](reports/m5/M5_final_report.md)
-- [M5 presentation](reports/m5/WARDIQ_Milestone5_Presentation.pptx)
+- [System architecture](../architecture/system-overview.md)
+- [Data setup](../../data/README.md)
+- [Reproducibility](../REPRODUCIBILITY.md)
+- [Milestone handoffs](../HANDOFFS.md)
+- [Studio setup](../../studio/README.md)
+- [M5 final report](../../reports/m5/M5_final_report.md)
+- [M5 presentation](../../reports/m5/WARDIQ_Milestone5_Presentation.pptx)
 
 ---
 

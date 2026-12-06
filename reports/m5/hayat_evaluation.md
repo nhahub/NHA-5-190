@@ -23,7 +23,7 @@ References:
 - [Docker dependency fix PR #46](https://github.com/nhahub/NHA-5-190/pull/46)
 - [Docker release and mounted-volume restore PR #47](https://github.com/nhahub/NHA-5-190/pull/47)
 - [Consolidated M5 report](M5_final_report.md)
-- [Repository README](../../README_WARDIQ.md)
+- [Repository README](../../README.md)
 
 ## Interpretation of the historical evidence gates
 

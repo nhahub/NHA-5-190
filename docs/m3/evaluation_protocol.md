@@ -7,7 +7,7 @@ the repository (see "What is needed to run it"). Any result produced from them i
 ## What is compared
 
 The transparent rule baseline (`src/wardiq/compatibility/rule_baseline.py`) and Ziad's Logistic
-Regression ([handoff](../../M3_LOGISTIC_REGRESSION_HANDOFF.md)), scored on the **same validation
+Regression ([handoff](logistic_regression_handoff.md)), scored on the **same validation
 pairs**. The rule baseline reads the exported feature rows; the LR scores come from its
 `validation_predictions.csv`. The script checks pair by pair that both files describe the same
 population and stops if they do not.

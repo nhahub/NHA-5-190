@@ -66,7 +66,7 @@ Examples with real item IDs are in `taxonomy.json` under `examples`.
 
 | Owner | Output | Implementation / config | Output location | Limitations | Reproduction command |
 |---|---|---|---|---|---|
-| Eyad | Dataset selection, task mapping, samples | `docs/dataset_mapping.md` | `data/manifests/raw_manifest.csv` | Raw datasets not in handoff; Fashionpedia provisional | See `README_START_HERE.md` |
+| Eyad | Dataset selection, task mapping, samples | `docs/dataset_mapping.md` | `data/manifests/raw_manifest.csv` | Raw datasets not in handoff; Fashionpedia provisional | See [research commands](../REPRODUCIBILITY.md) |
 | Ziad | Data cleaning report | `scripts/03_validate_sample_images.py`, `scripts/04_duplicate_groups.py` | `data/manifests/clean_manifest.csv`, `reports/m1/data_quality.md` | Full image decode and near-duplicates pending | *to be added* |
 | Hana | Crop policy | *pending* | *pending* | *pending* | *pending* |
 | Omar | Split manifests | *pending* | *pending* | *pending* | *pending* |

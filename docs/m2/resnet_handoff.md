@@ -1,3 +1,5 @@
+> Model-specific handoff, not the project entry point. Run commands from the repository root. See [M2 documentation](README.md) and [current evaluation evidence](../m5/README.md).
+
 # M2 — Baseline garment category classifier (ResNet-50): handoff package
 
 One package with everything for this task. **Status: In progress. Handoff Ready: No.**

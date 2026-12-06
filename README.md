@@ -1,46 +1,51 @@
 # WARDIQ
 
-WARDIQ is a six-week AI/ML project for clothing understanding, outfit compatibility, personalized recommendation, and wardrobe optimization. This repository is the shared implementation and handoff point for the six-person team.
+**Clothing understanding, outfit compatibility and personalized wardrobe recommendations.**
 
-## Current status
+A DEPI / Microsoft Machine Learning Engineer team project. The repository contains the core Python ML pipeline, reproducible evaluation evidence and **WARDIQ Studio**, a React/FastAPI application for demonstrating the workflow.
 
-Milestone 1 data foundation is ready for team review. The repository includes a validated 85,815-row image manifest, verified development samples, dataset decisions, and reproducibility scripts. Large source datasets are intentionally excluded.
+[Run the app](studio/DOCKER_RELEASE.md) · [Documentation](docs/README.md) · [System integration](docs/integration/system_integration.md) · [Final report](reports/m5/M5_final_report.md) · [Presentation](reports/m5/WARDIQ_Milestone5_Presentation.pptx)
 
-The canonical M1 split inventory, tested M2 LAB color component and provisional
-[attribute target/mask handoff](docs/m2/attributes.md) are merged.
-Eyad's [Polyvore feature-cache assembler](docs/m2/polyvore_feature_cache.md) now
-assembles all 14,657 accepted M1 Polyvore validation items using actual LAB palettes
-and pinned CLIP embeddings. Source datasets have been
-[recovered and checked](docs/data_recovery.md). The
-[October 18 readiness audit](docs/audit/M1_M2_READINESS_2026-10-18.md) records passing
-software checks and the remaining gates: attribute-model training, model/taxonomy
-approval, and an approved policy for overlap in the recovered Polyvore splits.
-The additional training/test populations still need feature integration for M3.
+## Start here
 
-- **Fashionpedia:** provisionally selected for garment boxes, masks, categories, and attributes.
-- **Polyvore Outfits:** selected for compatibility and recommendation using the disjoint split.
-- **Fashion-MNIST:** used only for loader and preprocessing checks.
-- **DeepFashion-MultiModal:** backup dataset.
-
-Start with [the M1 handoff](docs/milestones/M1-data-handoff.md), [data instructions](data/README.md), and [dataset decisions](docs/decisions/dataset-selection.md).
-
-Ziad's archive-based handoff now has [runnable quality commands](docs/m1/quality-handoff.md).
-Generate the clean manifest locally rather than extracting the ZIP over this repository.
+| I want to… | Open |
+|---|---|
+| Run the published Docker application | [Docker release guide](studio/DOCKER_RELEASE.md) |
+| Develop the frontend or backend locally | [Studio setup](studio/README.md) |
+| Understand the ML modules and their interfaces | [Integration guide](docs/integration/system_integration.md) |
+| Find datasets, manifests and required downloads | [Data setup](data/README.md) |
+| Read results and their limitations | [Evaluation and delivery](docs/m5/README.md) |
+| Contribute code or reproduce checks | [Contributing](CONTRIBUTING.md) · [CI guide](docs/CI.md) |
 
 ## System flow
 
 ```mermaid
 flowchart LR
-    A[Raw images and annotations] --> B[M1 data pipeline]
-    B --> C[M2 clothing understanding]
-    C --> D[Structured item representation]
-    D --> E[M3 compatibility and Top-K]
-    E --> F[M4 personalization and context]
-    F --> G[Wardrobe gaps and WUS]
-    G --> H[M5 evaluation and demo]
+    A[Images and annotations] --> B[Data preparation and splits]
+    B --> C[Colour, categories and embeddings]
+    C --> D[Structured item representations]
+    D --> E[Outfit candidates and compatibility]
+    E --> F[Preferences and context reranking]
+    F --> G[Recommendations and wardrobe gaps]
 ```
 
-## Quick start
+Studio calls the core modules through its pipeline adapter. It stores private accounts, wardrobes, photos and feedback separately from the image. Product-matching records are structured handoffs, not live retailer search.
+
+## Run with Docker
+
+From the repository root, with Docker Desktop running in Linux-container mode:
+
+```powershell
+Set-Location studio
+docker compose -f compose.release.yaml pull
+docker compose -f compose.release.yaml up -d --wait
+```
+
+Open **http://127.0.0.1:8000**. Accounts and uploads are kept in named volumes. First use may download CLIP; optional trained checkpoints require separate mounts. Follow the [release guide](studio/DOCKER_RELEASE.md) for admin setup, model configuration, backups and shutdown.
+
+## Develop the ML package
+
+Use normal Python from the repository root:
 
 ```powershell
 python -m pip install -e ".[dev,data,ml,color]"
@@ -48,75 +53,34 @@ python scripts/validate_repository.py
 python -m pytest
 ```
 
-Run these commands from the repository root using your normal Python interpreter.
-No virtual environment or activation is required. Python 3.10+ is declared; local
-baseline validation used Python 3.13.15. This setup includes the dependencies
-needed by the M1 image/garment loaders and M2 color tests. Hosted checks verify
-supported Python versions using freshly installed dependencies.
-
-GitHub CI is configured to check Python 3.10, 3.11, and 3.12 on pull requests,
-pushes to `main` or `chore/repo-hardening`, and manual runs. See
-[CI checks and local commands](docs/CI.md) for scope and current verification limits.
-
-For dataset download and inspection scripts, add the data dependencies:
-
-```powershell
-python -m pip install -e ".[data]"
-```
-
-Research scripts accept portable input paths; see [reproduction commands](docs/REPRODUCIBILITY.md)
-for required raw files and verified checks. Repository validation does not require
-raw downloads. Use `python scripts/tasks.py samples` for committed-sample checks.
-
-The ML extra supplies PyTorch/torchvision for M1 preprocessing and loader tests
-as well as later model work. To install that stack separately:
-
-```powershell
-python -m pip install -e ".[ml]"
-```
+The package declares Python 3.10+; Studio has its own version and dependency requirements in [its setup guide](studio/README.md). Dataset-backed experiments need the documented local inputs. Raw datasets, checkpoints, private databases and user uploads are excluded from Git.
 
 ## Repository map
 
-| Path | Purpose |
+| Folder | Contents |
 |---|---|
-| `configs/` | Versioned dataset, split, and model configuration |
-| `data/manifests/` | Traceable image-level inventories committed to Git |
-| `data/samples/` | Small verified examples for loader development |
-| `data/raw/` | Local source downloads; ignored by Git |
-| `data/processed/` | Generated artifacts; ignored by Git |
-| `docs/` | Proposal, architecture, decisions, milestones, and ownership |
-| `scripts/` | Reproducible download, inspection, and validation commands |
-| `src/wardiq/` | Production Python package organized by system module |
-| `tests/` | Fast checks for shared contracts and utilities |
+| [`src/wardiq/`](src/wardiq/) | Core data, clothing, representation, compatibility, personalization and evaluation modules |
+| [`studio/`](studio/) | Frontend, backend, sample assets and Docker configuration |
+| [`configs/`](configs/) | Versioned schemas, model settings and scoring configuration |
+| [`data/`](data/) | Committed manifests, small samples and download instructions |
+| [`scripts/`](scripts/) | Preparation, extraction, validation and reproduction commands |
+| [`tests/`](tests/) | Core automated tests; Studio also has backend and browser suites |
+| [`docs/`](docs/README.md) | Indexed technical guides, milestone handoffs and historical records |
+| [`reports/`](reports/) | Measured evaluation outputs, final report and presentation |
+| [`notebooks/`](notebooks/) | Demonstration notebooks |
+| [`verification/`](verification/) | Recorded run and integrity evidence |
+| [`WARDIQ_M2_Evaluation/`](WARDIQ_M2_Evaluation/) | Supplementary M2 evaluation package; see [evaluation evidence](docs/m5/README.md) |
 
-## Team ownership
+## Evaluation and scope
 
-| Member | Primary responsibility |
-|---|---|
-| Eyad Amir | Data and CV pipeline |
-| Hayat Hussein | CV representation and integration |
-| Ziad Nasser | Computer vision and models |
-| Omar Ahmed | Compatibility and recommendation |
-| Hana Emad El Din Shazly | Personalization and optimization |
-| Asmaa Tamer | Evaluation, documentation, and integration |
+The [final report](reports/m5/M5_final_report.md) and [evaluation index](docs/m5/README.md) distinguish dataset results, synthetic scenarios and software checks. Metrics apply to their recorded datasets and revisions; they are not one overall system-accuracy score.
 
-Detailed weekly assignments are in [team ownership](docs/team/OWNERSHIP.md).
-Milestone input/output requirements and review evidence are described in the
-[handoff checklist](docs/HANDOFFS.md). The current milestone pages describe planned
-work and explicit acceptance status; infrastructure checks do not complete team tasks.
-See [draft shared types](docs/CONTRACTS.md) and [review routing](docs/team/REVIEWERS.md)
-for interface agreement and blocked-dependency coordination.
+Runtime capabilities depend on mounted artifacts: category confirmation can remain manual, missing attributes remain unknown, and compatibility falls back to labelled rule-based scoring when the optional trained model is absent. Weather controls are manual. The Studio is a demonstration application, not a production marketplace.
 
-## Collaboration rules
+Historical status pages are preserved in [the archive](docs/archive/README.md); they are not the current setup guide.
 
-1. Create a short-lived branch from `main`.
-2. Keep raw datasets and generated model weights out of Git.
-3. Preserve `item_id`, source dataset, original path or index, annotations, and split metadata.
-4. Open a pull request and request review from the downstream owner.
-5. Merge only after CI passes and the documented output contract is satisfied.
+## Team and contribution
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for branch names, commits, reviews, and data rules.
+Eyad Amir · Hayat Hussein · Ziad Nasser · Omar Ahmed · Hana Emad El Din Shazly · Asmaa Tamer
 
-## Project boundary
-
-The core deliverable is a reproducible AI/ML pipeline and evaluation. A full web/mobile application, marketplace integration, LLM assistant, RAG system, and virtual try-on are outside the six-week scope.
+See [ownership](docs/team/OWNERSHIP.md), [handoff requirements](docs/HANDOFFS.md) and [contribution rules](CONTRIBUTING.md). Follow short-lived branches and reviewed pull requests; retain data IDs, split metadata and artifact provenance.
