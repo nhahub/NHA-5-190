@@ -4,8 +4,8 @@
 
 ## Delivery
 
-- [Final project report](../../reports/m5/M5_final_report.md)
-- [Presentation](../../reports/m5/WARDIQ_Milestone5_Presentation.pptx)
+- [Final project report](../../WARDIQ_DOCUMENTATION.md)
+- [Presentation](../../WARDIQ_PRESENTATION.pptx)
 - [Demonstration notebook](../../notebooks/wardiq_m5_demo.ipynb)
 - [Integration contracts and reproduction](../integration/system_integration.md)
 - [Run the Studio application](../../studio/DOCKER_RELEASE.md)

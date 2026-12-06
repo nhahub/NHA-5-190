@@ -22,7 +22,7 @@ References:
 - [Studio smart-features PR #45](https://github.com/nhahub/NHA-5-190/pull/45)
 - [Docker dependency fix PR #46](https://github.com/nhahub/NHA-5-190/pull/46)
 - [Docker release and mounted-volume restore PR #47](https://github.com/nhahub/NHA-5-190/pull/47)
-- [Consolidated M5 report](M5_final_report.md)
+- [Consolidated M5 report](../../WARDIQ_DOCUMENTATION.md)
 - [Repository README](../../README.md)
 
 ## Interpretation of the historical evidence gates
@@ -37,7 +37,7 @@ The distinctions in those sections remain important:
 - **Product matching** in this implementation is structured-record assembly and validation; it is not live retailer/catalog search.
 - **Context scoring** scores supplied, source-labelled evidence; it does not infer missing context labels.
 
-For the authoritative consolidated M5 delivery status, architecture, validation evidence, and limitations, use `reports/m5/M5_final_report.md`. This evaluation note remains the detailed historical record of Hayat's category, attribute, color, embedding, cross-dataset, and product-matching work.
+For the authoritative consolidated M5 delivery status, architecture, validation evidence, and limitations, use `WARDIQ_DOCUMENTATION.md`. This evaluation note remains the detailed historical record of Hayat's category, attribute, color, embedding, cross-dataset, and product-matching work.
 
 ---
 

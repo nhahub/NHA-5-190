@@ -4,7 +4,9 @@
 
 A DEPI / Microsoft Machine Learning Engineer team project. The repository contains the core Python ML pipeline, reproducible evaluation evidence and **WARDIQ Studio**, a React/FastAPI application for demonstrating the workflow.
 
-[Run the app](studio/DOCKER_RELEASE.md) · [Documentation](docs/README.md) · [System integration](docs/integration/system_integration.md) · [Final report](reports/m5/M5_final_report.md) · [Presentation](reports/m5/WARDIQ_Milestone5_Presentation.pptx)
+[Project documentation](WARDIQ_DOCUMENTATION.md) · [Presentation](WARDIQ_PRESENTATION.pptx) · [Infographic](Infographic.jpg)
+
+[Run the app](studio/DOCKER_RELEASE.md) · [Technical guides](docs/README.md) · [System integration](docs/integration/system_integration.md)
 
 ## Start here
 
@@ -73,7 +75,7 @@ The package declares Python 3.10+; Studio has its own version and dependency req
 
 ## Evaluation and scope
 
-The [final report](reports/m5/M5_final_report.md) and [evaluation index](docs/m5/README.md) distinguish dataset results, synthetic scenarios and software checks. Metrics apply to their recorded datasets and revisions; they are not one overall system-accuracy score.
+The [final report](WARDIQ_DOCUMENTATION.md) and [evaluation index](docs/m5/README.md) distinguish dataset results, synthetic scenarios and software checks. Metrics apply to their recorded datasets and revisions; they are not one overall system-accuracy score.
 
 Runtime capabilities depend on mounted artifacts: category confirmation can remain manual, missing attributes remain unknown, and compatibility falls back to labelled rule-based scoring when the optional trained model is absent. Weather controls are manual. The Studio is a demonstration application, not a production marketplace.
 

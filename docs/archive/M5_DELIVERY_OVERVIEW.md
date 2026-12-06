@@ -43,7 +43,7 @@ flowchart LR
 | Preference/context reranking | **Cold-start order preserved** | Controlled synthetic scenarios |
 | WUS sensitivity | **0/10 Top-1 changes** | Controlled synthetic candidates and weight perturbations |
 
-These results come from different datasets and evaluation settings and are not directly comparable. Synthetic scenario results demonstrate component behavior, not real-user recommendation quality. See the [M5 final report](../../reports/m5/M5_final_report.md) for methodology, denominators, limitations, and test evidence.
+These results come from different datasets and evaluation settings and are not directly comparable. Synthetic scenario results demonstrate component behavior, not real-user recommendation quality. See the [M5 final report](../../WARDIQ_DOCUMENTATION.md) for methodology, denominators, limitations, and test evidence.
 
 ## WARDIQ Studio
 
@@ -110,8 +110,8 @@ See [team ownership](../team/OWNERSHIP.md), [handoff checklist](../HANDOFFS.md),
 - [Reproducibility](../REPRODUCIBILITY.md)
 - [Milestone handoffs](../HANDOFFS.md)
 - [Studio setup](../../studio/README.md)
-- [M5 final report](../../reports/m5/M5_final_report.md)
-- [M5 presentation](../../reports/m5/WARDIQ_Milestone5_Presentation.pptx)
+- [M5 final report](../../WARDIQ_DOCUMENTATION.md)
+- [M5 presentation](../../WARDIQ_PRESENTATION.pptx)
 
 ---
 
