@@ -2240,9 +2240,9 @@ test("Studio v2 controlled outfit lock, replace, undo, reliable additions, and s
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: /Controlled Outfit Studio/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Today's Outfit & Builder/i })).toBeVisible();
 
-  // Open Controlled Outfit Studio, lock a piece, generate another, replace, then undo
+  // Open unified piece controls, lock a piece, generate another, replace, then undo
   await page.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
   await page.getByRole("button", { name: "Lock", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "Locked", exact: true }).first()).toBeVisible();
@@ -2258,8 +2258,8 @@ test("Studio v2 controlled outfit lock, replace, undo, reliable additions, and s
   await expect(page.getByRole("button", { name: /Previous \(2\)/i })).toBeVisible();
   await page.getByRole("button", { name: /Previous \(2\)/i }).click();
 
-  // Open Reliable Additions & Egyptian Brand Catalog drawer
-  await page.getByRole("button", { name: /Reliable Additions & Brands/i }).click();
+  // Open Connected Wardrobe Additions drawer
+  await page.getByRole("button", { name: /Explore Additions/i }).click();
   await expect(page.getByText("Consider adding Outerwear")).toBeVisible();
   await expect(page.getByText(/Core pool capped at 250/i)).toBeVisible();
   await expect(page.getByText(/pending_review/i)).toBeVisible();
@@ -2271,5 +2271,112 @@ test("Studio v2 controlled outfit lock, replace, undo, reliable additions, and s
   await expect(page.getByLabel(/Bottom size/i)).toBeVisible();
   await expect(page.getByLabel(/Footwear size/i)).toBeVisible();
   await expect(page.getByLabel(/Shopping preference/i)).toBeVisible();
+});
+
+test("Defect E regression: delayed piece-replacement response never overwrites a newer piece selection", async ({
+  page,
+}) => {
+  const twoRecs = buildTwoOutfitRecs(
+    MOCK_USER.id,
+    { id: "cand_race_1", pieceName: "Ivory Shirt", final: 0.85, feedback: null, pref: null },
+    { id: "cand_race_2", pieceName: "Navy Knit", final: 0.8, feedback: null, pref: null }
+  );
+  // Ensure outfit 0 has two distinct pieces (top + footwear) so we can race Replace(top) vs Replace(footwear)
+  const extraShoe = {
+    id: "item_race_shoe",
+    name: "White Leather Sneakers",
+    category: "footwear",
+    photo_url: twoRecs.outfits[0].pieces[0].photo_url,
+    dominant_color_name: "White",
+    dominant_color_hex: "#f4f4f2",
+  };
+  twoRecs.outfits[0].pieces = [twoRecs.outfits[0].pieces[0], extraShoe];
+  await setupSignedInMocks(page, { recommendations: twoRecs });
+
+  let releaseStaleTop!: () => void;
+  let staleTopStartedResolve!: () => void;
+  const staleTopGate = new Promise<void>((r) => { releaseStaleTop = r; });
+  const staleTopStarted = new Promise<void>((r) => { staleTopStartedResolve = r; });
+
+  let replaceCallNum = 0;
+  await page.route("**/api/recommendations/replace-piece", async (route) => {
+    replaceCallNum += 1;
+    const isFirstTopCall = replaceCallNum === 1;
+    if (isFirstTopCall) {
+      staleTopStartedResolve();
+      await staleTopGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "ok",
+          replace_item_id: twoRecs.outfits[0].pieces[0].id,
+          role: "top",
+          message: "Stale top replacement",
+          alternatives: [
+            {
+              replacement_item_id: "stale_top_alt",
+              replacement_item_name: "STALE TOP SHOULD NOT APPEAR",
+              replacement_color_name: "Red",
+              outfit: twoRecs.outfits[1],
+              reason: "Stale top",
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        replace_item_id: twoRecs.outfits[0].pieces[1].id,
+        role: "footwear",
+        message: "Fresh shoe replacement",
+        alternatives: [
+          {
+            replacement_item_id: "fresh_shoe_alt",
+            replacement_item_name: "Fresh Espresso Loafers",
+            replacement_color_name: "Brown",
+            outfit: {
+              ...twoRecs.outfits[0],
+              outfit_id: "cand_race_shoe_swapped",
+              pieces: [
+                twoRecs.outfits[0].pieces[0],
+                { ...twoRecs.outfits[0].pieces[1], id: "fresh_shoe_alt", name: "Fresh Espresso Loafers" },
+              ],
+            },
+            reason: "Fresh shoe option",
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
+  const replaceBtns = page.getByRole("button", { name: "Replace", exact: true });
+
+  // 1. Click Replace on piece #1 (top) -> request hangs
+  await replaceBtns.nth(0).click();
+  await staleTopStarted;
+
+  // 2. Immediately click Replace on piece #2 (shoes) -> fresh shoe alternatives arrive
+  await replaceBtns.nth(1).click();
+  await expect(page.getByText("Fresh Espresso Loafers", { exact: true })).toBeVisible();
+
+  // 3. Release the delayed stale top response -> MUST NOT overwrite the shoe alternatives!
+  const staleResp = page.waitForResponse((r) => r.url().endsWith("/api/recommendations/replace-piece"));
+  releaseStaleTop();
+  await staleResp;
+  await page.waitForTimeout(150);
+
+  await expect(page.getByText("Fresh Espresso Loafers", { exact: true })).toBeVisible();
+  await expect(page.getByText("STALE TOP SHOULD NOT APPEAR")).toHaveCount(0);
+
+  // 4. Applying the fresh shoe replacement succeeds cleanly
+  await page.getByRole("button", { name: "Use piece", exact: true }).click();
+  await expect(page.getByText("Fresh Espresso Loafers", { exact: true })).toBeVisible();
 });
 });

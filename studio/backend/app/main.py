@@ -647,6 +647,7 @@ def create_app(
             demo_user_id=auth.user["id"],
             template_id=payload.template_id,
         )
+        adapter.invalidate_user_cache(auth.user["id"])
         return _public_user(updated)
 
     @app.post("/api/demo/reset", response_model=UserPublic)
@@ -664,6 +665,7 @@ def create_app(
             demo_user_id=auth.user["id"],
             template_id=template_id,
         )
+        adapter.invalidate_user_cache(auth.user["id"])
         return _public_user(updated)
 
     # ------------------------------------------------------------------
@@ -1169,6 +1171,7 @@ def create_app(
             storage.delete(storage_key)
             raise HTTPException(status_code=500, detail="Could not save garment record.") from exc
 
+        adapter.invalidate_user_cache(auth.user["id"])
         return GarmentItem(**saved)
 
     @app.patch("/api/wardrobe/items/{item_id}", response_model=GarmentItem)
@@ -1230,6 +1233,7 @@ def create_app(
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Garment not found.")
+        adapter.invalidate_user_cache(auth.user["id"])
         return GarmentItem(**updated)
 
     @app.delete("/api/wardrobe/items/{item_id}")
@@ -1240,6 +1244,7 @@ def create_app(
         if deleted is None:
             raise HTTPException(status_code=404, detail="Garment not found.")
         storage.delete(deleted["storage_key"])
+        adapter.invalidate_user_cache(auth.user["id"])
         return {"deleted": True, "item_id": item_id}
 
     # ------------------------------------------------------------------
@@ -1249,6 +1254,7 @@ def create_app(
     def get_my_recommendations(
         occasion: str | None = Query(default=None),
         limit: int = Query(default=12, ge=1, le=30),
+        offset: int = Query(default=0, ge=0, le=250),
         view_mode: str = Query(default="model_rank"),
         anchor_item_id: str | None = Query(default=None),
         auth: AuthContext = Depends(require_auth),
@@ -1285,6 +1291,7 @@ def create_app(
                 feedback_events=events,
                 saved_outfit_map=saved_map,
                 limit=limit,
+                offset=offset,
                 view_mode=view_mode,
                 anchor_item_id=anchor_item_id,
             )
@@ -1474,6 +1481,7 @@ def create_app(
                 reason_code=payload.dislike_reason,
                 note=payload.dislike_note,
             )
+        adapter.invalidate_user_cache(auth.user["id"])
         return FeedbackResponse(
             event_id=saved["event_id"],
             user_id=saved["user_id"],
@@ -1623,6 +1631,7 @@ def create_app(
             saved_outfit_map=saved_map,
             outfit_item_ids=payload.current_outfit_item_ids,
             replace_item_id=payload.replace_item_id,
+            locked_item_ids=payload.locked_item_ids,
             excluded_item_ids=payload.excluded_item_ids,
             max_alternatives=payload.limit,
         )
@@ -1753,7 +1762,12 @@ def create_app(
             ],
         }
         try:
-            return import_catalog_products(db, brand_id=payload.brand_id, products=[product_dict])
+            return import_catalog_products(
+                db,
+                brand_id=payload.brand_id,
+                products=[product_dict],
+                import_mode=payload.import_mode,
+            )
         except CatalogValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -367,11 +367,13 @@ export const api = {
     occasion: string,
     limit = 12,
     viewMode: RecommendationViewMode = "model_rank",
-    anchorItemId?: string | null
+    anchorItemId?: string | null,
+    offset = 0
   ): Promise<RecommendationResponse> {
     const params = new URLSearchParams({
       occasion,
       limit: String(limit),
+      offset: String(offset),
       view_mode: viewMode,
     });
     if (anchorItemId) {

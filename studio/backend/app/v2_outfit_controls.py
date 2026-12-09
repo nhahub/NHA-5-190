@@ -14,6 +14,7 @@ from app.pipeline_adapter import CATEGORY_LABELS, OCCASION_LABELS, WardiqPipelin
 from app.schemas import RankedOutfitResponse
 
 CORE_ROLES: frozenset[str] = frozenset({"top", "bottom", "one_piece", "footwear", "outerwear"})
+BODY_CORE_ROLES: frozenset[str] = frozenset({"top", "bottom", "one_piece"})
 TEMPLATE_ACTIVE_ROLES: frozenset[str] = frozenset({"top", "bottom", "one_piece", "footwear", "outerwear", "bag"})
 
 
@@ -179,7 +180,7 @@ def generate_controlled_outfit(
         if it.get("availability", "available") == "available" and it["id"] not in excluded
     ]
 
-    # Run untouched WARDIQ M3/M4 pipeline on eligible items
+    # Run untouched WARDIQ M3/M4 pipeline on eligible items with Studio fair-coverage pinned locks
     rec = adapter.recommend(
         user_id=user_id,
         items=eligible_items,
@@ -188,6 +189,8 @@ def generate_controlled_outfit(
         saved_outfit_map=saved_outfit_map,
         limit=250,
         view_mode="model_rank",
+        locked_item_ids=locked if locked else None,
+        include_gap=False,
     )
 
     locked_set = set(locked)
@@ -266,33 +269,73 @@ def generate_controlled_outfit(
     avoided_lower = {c.strip().lower() for c in (avoided_colors or []) if c.strip()}
 
     unseen = [o for o in eligible_outfits if o.outfit_id not in shown and o.outfit_id != current_outfit_id]
+    qualified_unseen = [o for o in unseen if float(o.scores.final) >= quality_floor]
+    below_floor_withheld = len(unseen) - len(qualified_unseen)
     pool_exhausted = False
     exhaustion_message: str | None = None
 
-    # Prefer unseen outfits that change at least one UNLOCKED core garment (avoid bag-only swap when core alts exist)
-    if current_core_ids and unseen:
-        meaningful_core = [
-            o
-            for o in unseen
-            if ({p.id for p in o.pieces if p.category in CORE_ROLES} - locked_set)
-            != (current_core_ids - locked_set)
-        ]
-        # Respect quality safeguard floor when selecting core changes
-        qualified_core = [o for o in meaningful_core if float(o.scores.final) >= quality_floor]
-        candidate_tier = qualified_core or meaningful_core or unseen
-    elif unseen:
-        qualified_unseen = [o for o in unseen if float(o.scores.final) >= quality_floor]
-        candidate_tier = qualified_unseen or unseen
-    else:
+    # STRICT quality safeguard: NEVER silently bypass quality_floor to select a poor outfit!
+    if not qualified_unseen:
         pool_exhausted = True
-        if len(eligible_outfits) == 1:
+        if below_floor_withheld > 0:
+            exhaustion_message = (
+                f"No remaining unseen outfits meet the quality safeguard floor ({round(quality_floor * 100)}%; "
+                f"{below_floor_withheld} lower-scoring combination{'s' if below_floor_withheld != 1 else ''} withheld). "
+                "Unlock a piece, reset viewed history, or browse all ranked alternatives below."
+            )
+        elif len(eligible_outfits) == 1:
             exhaustion_message = "Only 1 valid outfit matches your current locks and available wardrobe."
         else:
             exhaustion_message = (
-                f"You have viewed all {len(eligible_outfits)} eligible outfits for this configuration. "
-                "Cycling back to top-ranked looks, or unlock/add garments for new combinations."
+                f"You have viewed all {len(eligible_outfits)} qualifying outfits for this configuration. "
+                "Reset viewed history, unlock a piece, or add garments for new combinations."
             )
-        candidate_tier = [o for o in eligible_outfits if o.outfit_id != current_outfit_id] or eligible_outfits
+        return {
+            "outfit": None,
+            "alternatives": [],
+            "occasion": occasion,
+            "occasion_label": occasion_label,
+            "selection_policy_label": "Studio v2 Controlled Regeneration (WARDIQ M3/M4 scores untouched)",
+            "why_this_outfit": None,
+            "pool_exhausted": True,
+            "exhaustion_message": exhaustion_message,
+            "quality_floor": round(quality_floor, 4),
+            "below_floor_withheld_count": below_floor_withheld,
+            "blocking_constraint": None,
+            "relaxation_options": [
+                "Reset viewed history",
+                "Unlock one or more pieces",
+                "Browse ranked alternatives",
+            ],
+            "locked_item_ids": locked,
+            "excluded_item_ids": sorted(excluded),
+            "candidate_pool_meta": {
+                "available_items": len(eligible_items),
+                "eligible_candidates": len(eligible_outfits),
+                "pool_cap": 250,
+                "is_pool_capped": is_capped,
+            },
+        }
+
+    # Among strictly qualified unseen outfits, prefer changing an unlocked top/bottom or dress (footwear may be reused),
+    # then other unlocked non-bag core pieces, avoiding bag-only swaps while core alternatives exist.
+    if current_outfit is not None:
+        current_body_ids = {p.id for p in current_outfit.pieces if p.category in BODY_CORE_ROLES}
+        body_core_changed = [
+            o
+            for o in qualified_unseen
+            if ({p.id for p in o.pieces if p.category in BODY_CORE_ROLES} - locked_set)
+            != (current_body_ids - locked_set)
+        ]
+        any_core_changed = [
+            o
+            for o in qualified_unseen
+            if ({p.id for p in o.pieces if p.category in CORE_ROLES} - locked_set)
+            != (current_core_ids - locked_set)
+        ]
+        candidate_tier = body_core_changed or any_core_changed or qualified_unseen
+    else:
+        candidate_tier = qualified_unseen
 
     def _selection_key(o: RankedOutfitResponse) -> tuple[float, int, str]:
         unlocked_pieces = [p for p in o.pieces if p.id not in locked_set]
@@ -364,6 +407,8 @@ def generate_controlled_outfit(
         "why_this_outfit": " · ".join(why_parts) + ".",
         "pool_exhausted": pool_exhausted,
         "exhaustion_message": exhaustion_message,
+        "quality_floor": round(quality_floor, 4),
+        "below_floor_withheld_count": below_floor_withheld,
         "blocking_constraint": None,
         "relaxation_options": ["Unlock pieces", "Clear exclusions"] if (locked or excluded) else [],
         "locked_item_ids": locked,
@@ -387,32 +432,104 @@ def replace_single_piece(
     saved_outfit_map: dict[str, str],
     outfit_item_ids: list[str],
     replace_item_id: str,
+    locked_item_ids: list[str] | None = None,
     excluded_item_ids: list[str] | None = None,
     max_alternatives: int = 3,
 ) -> dict[str, Any]:
-    """Keep all other items unchanged and rank up to 3 valid same-role replacements via WARDIQ M3/M4."""
+    """Keep all other items unchanged and rank up to 3 valid same-role replacements via WARDIQ M3/M4.
+
+    Enforces ALL hard constraints on EVERY current outfit piece and replacement candidate:
+    ownership, availability, locks (never silently unlocks), exclusions, no duplicates,
+    non-deleted wardrobe membership, and structural template validity.
+    """
+    from wardiq.compatibility.candidate_generator import CandidateItem, evaluate_candidate_combination
+
     items_by_id = {it["id"]: it for it in items}
+    locked = list(dict.fromkeys(locked_item_ids or []))
+    locked_set = set(locked)
     excluded = set(excluded_item_ids or [])
 
-    if replace_item_id not in items_by_id:
+    def _conflict(msg: str, role: str | None = None) -> dict[str, Any]:
         return {
+            "status": "conflict",
             "replace_item_id": replace_item_id,
-            "role": None,
+            "role": role,
             "alternatives": [],
-            "message": "The selected garment was not found in your wardrobe.",
+            "blocking_constraint": msg,
+            "message": msg,
         }
+
+    # 1. Duplicate IDs in current outfit
+    if len(outfit_item_ids) != len(set(outfit_item_ids)):
+        return _conflict("Current outfit contains duplicate garment IDs and cannot be modified.")
+
+    # 2. Target must be part of the current outfit and owned by user
+    if replace_item_id not in outfit_item_ids:
+        return _conflict("The garment selected for replacement is not part of the current outfit.")
+    if replace_item_id not in items_by_id:
+        return _conflict("The selected garment was not found in your wardrobe (it may have been deleted).")
 
     orig_item = items_by_id[replace_item_id]
     target_role = orig_item["category"]
-    keep_ids = [iid for iid in outfit_item_ids if iid != replace_item_id and iid in items_by_id]
-    keep_set = set(keep_ids)
 
-    # Candidate replacements: same structural role, available, not excluded, not original piece
+    # 3. NEVER silently unlock a locked target piece!
+    if replace_item_id in locked_set:
+        return _conflict(
+            f"Cannot replace '{orig_item['name']}' because it is locked. Unlock it first to choose a replacement.",
+            role=target_role,
+        )
+
+    # 4. Validate every locked piece (ownership, availability, not excluded, present in kept pieces)
+    keep_ids = [iid for iid in outfit_item_ids if iid != replace_item_id]
+    keep_set = set(keep_ids)
+    for lid in locked:
+        if lid not in items_by_id:
+            return _conflict(f"Locked garment '{lid}' was not found in your wardrobe.", role=target_role)
+        l_item = items_by_id[lid]
+        if l_item.get("availability", "available") != "available":
+            return _conflict(
+                f"Locked garment '{l_item['name']}' is currently marked {l_item.get('availability')}.",
+                role=target_role,
+            )
+        if lid in excluded:
+            return _conflict(
+                f"Conflict: locked garment '{l_item['name']}' is also excluded for this session.",
+                role=target_role,
+            )
+        if lid not in keep_set:
+            return _conflict(
+                f"Locked garment '{l_item['name']}' is missing from the current outfit. Regenerate with active locks first.",
+                role=target_role,
+            )
+
+    # 5. Validate EVERY kept garment in the current outfit (ownership/deleted, availability, exclusions)
+    for kid in keep_ids:
+        if kid not in items_by_id:
+            return _conflict(
+                "One or more garments in this outfit were deleted from your wardrobe. Regenerate a fresh outfit first.",
+                role=target_role,
+            )
+        k_item = items_by_id[kid]
+        if k_item.get("availability", "available") != "available":
+            return _conflict(
+                f"Cannot keep '{k_item['name']}' because it is currently marked {k_item.get('availability')}. "
+                "Generate a new outfit or mark it Available first.",
+                role=target_role,
+            )
+        if kid in excluded:
+            return _conflict(
+                f"Cannot keep '{k_item['name']}' because it is excluded for this session. "
+                "Generate a new outfit or clear exclusions first.",
+                role=target_role,
+            )
+
+    # 6. Candidate replacements: same structural role, available, not excluded, not original piece, not already kept
     same_role_candidates = [
         it
         for it in items
         if it["category"] == target_role
         and it["id"] != replace_item_id
+        and it["id"] not in keep_set
         and it["id"] not in excluded
         and it.get("availability", "available") == "available"
     ]
@@ -420,9 +537,11 @@ def replace_single_piece(
     if not same_role_candidates:
         role_label = CATEGORY_LABELS.get(target_role, target_role)
         return {
+            "status": "no_alternatives",
             "replace_item_id": replace_item_id,
             "role": target_role,
             "alternatives": [],
+            "blocking_constraint": None,
             "message": (
                 f"No other available {role_label} exists in your wardrobe to replace '{orig_item['name']}'. "
                 "Clear exclusions, check Laundry items, or upload another garment in this category."
@@ -442,13 +561,32 @@ def replace_single_piece(
     )
 
     # Keep ONLY outfits whose piece set equals keep_set ∪ {one replacement}
+    cand_lookup = {
+        it["id"]: CandidateItem(
+            item_id=it["id"],
+            common_category=it["category"],
+            mapping_status="direct",
+            source_category_id=it["category"],
+            source_label=it["name"],
+            target_split="inference",
+        )
+        for it in focused_items
+    }
+
     valid_swaps: list[dict[str, Any]] = []
     for o in rec.outfits:
         piece_ids = {p.id for p in o.pieces}
-        if len(piece_ids) == len(keep_set) + 1 and keep_set.issubset(piece_ids):
+        if len(piece_ids) == len(keep_set) + 1 and keep_set.issubset(piece_ids) and locked_set.issubset(piece_ids):
             rep_id = next(iter(piece_ids - keep_set))
-            if rep_id != replace_item_id and rep_id in items_by_id:
+            if rep_id != replace_item_id and rep_id in items_by_id and rep_id not in excluded:
                 rep_item = items_by_id[rep_id]
+                if rep_item["category"] != target_role or rep_item.get("availability", "available") != "available":
+                    continue
+                struct_check = evaluate_candidate_combination(
+                    list(piece_ids), cand_lookup, adapter.candidate_rules
+                )
+                if not struct_check.structurally_valid:
+                    continue
                 valid_swaps.append(
                     {
                         "replacement_item_id": rep_id,
@@ -466,15 +604,19 @@ def replace_single_piece(
     valid_swaps = valid_swaps[:max_alternatives]
     if not valid_swaps:
         return {
+            "status": "no_alternatives",
             "replace_item_id": replace_item_id,
             "role": target_role,
             "alternatives": [],
+            "blocking_constraint": None,
             "message": "No valid replacement outfit could be formed while keeping all other garments fixed.",
         }
 
     return {
+        "status": "ok",
         "replace_item_id": replace_item_id,
         "role": target_role,
         "alternatives": valid_swaps,
+        "blocking_constraint": None,
         "message": f"Found {len(valid_swaps)} valid same-role replacement{'s' if len(valid_swaps) != 1 else ''}.",
     }

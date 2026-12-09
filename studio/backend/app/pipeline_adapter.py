@@ -52,6 +52,13 @@ from app.garment_detector import (
     GarmentDetectionResult,
     get_garment_detector,
 )
+from app.v2_candidate_coverage import (
+    StudioScoreCache,
+    build_fair_candidate_combinations,
+    compute_feedback_fingerprint,
+    compute_wardrobe_fingerprint,
+    explain_item_outfit_ineligibility,
+)
 from app.image_service import name_lab_color, pick_primary_garment_swatch, rgb_to_hex
 from app.schemas import (
     CapabilityStatusItem,
@@ -205,6 +212,10 @@ class WardiqPipelineAdapter:
         resolved_lr = resolve_m3_lr_model_path(m3_lr_model_path)
         if resolved_lr is not None:
             self._try_load_m3_lr_model(resolved_lr)
+        self._score_cache = StudioScoreCache()
+
+    def invalidate_user_cache(self, user_id: str) -> int:
+        return self._score_cache.invalidate_user(user_id)
 
     def _try_load_category_checkpoint(self, checkpoint_path: str) -> None:
         lower = checkpoint_path.lower()
@@ -692,17 +703,112 @@ class WardiqPipelineAdapter:
         *,
         saved_outfit_map: dict[str, str] | None = None,
         limit: int = 12,
+        offset: int = 0,
         view_mode: str = "model_rank",
         anchor_item_id: str | None = None,
+        locked_item_ids: list[str] | None = None,
+        include_gap: bool = True,
     ) -> RecommendationResponse:
         """Generate ranked outfits and wardrobe gap+WUS suggestions via WARDIQ M3/M4 modules."""
         resolved_view_mode = "more_variety" if view_mode == "more_variety" else "model_rank"
         saved_map = saved_outfit_map or {}
+        safe_offset = max(0, int(offset))
+        safe_limit = max(1, int(limit))
         item_by_id = {item["id"]: item for item in items}
         occasion_label = OCCASION_LABELS.get(occasion, occasion)
         anchor_item = item_by_id.get(anchor_item_id) if anchor_item_id else None
         resolved_anchor_id = anchor_item["id"] if anchor_item else None
         resolved_anchor_name = anchor_item["name"] if anchor_item else None
+        locked_tuple = tuple(sorted(set(locked_item_ids or [])))
+
+        model_cache_ver = (
+            f"lr:{(self.m3_lr_sha256 or 'none')[:12]}|cand:{self.candidate_rules['config_version']}|"
+            f"rerank:{self.rerank_config.config_ref}"
+        )
+        wardrobe_fp = compute_wardrobe_fingerprint(items)
+        feedback_fp = compute_feedback_fingerprint(feedback_events)
+        rec_cache_key = (
+            user_id,
+            wardrobe_fp,
+            feedback_fp,
+            occasion,
+            model_cache_ver,
+            resolved_view_mode,
+            resolved_anchor_id or "",
+            locked_tuple,
+            bool(include_gap),
+        )
+
+        def _slice_cached_response(cached: dict[str, Any]) -> RecommendationResponse:
+            full_list: list[RankedOutfitResponse] = cached["ordered_outfits"]
+            page = full_list[safe_offset : safe_offset + safe_limit]
+            hydrated_page: list[RankedOutfitResponse] = []
+            seen_piece_ids: set[str] = set()
+            for idx_in_page, o in enumerate(page, start=safe_offset + 1):
+                saved_rec = saved_map.get(o.outfit_id)
+                rep_names = [p.name for p in o.pieces if p.id in seen_piece_ids]
+                for p in o.pieces:
+                    seen_piece_ids.add(p.id)
+                hydrated_page.append(
+                    o.model_copy(
+                        update={
+                            "display_rank": idx_in_page,
+                            "is_saved": saved_rec is not None,
+                            "saved_outfit_record_id": saved_rec,
+                            "repeated_garment_names": rep_names,
+                        }
+                    )
+                )
+
+            shown_sets = [{p.id for p in o.pieces} for o in hydrated_page]
+            pair_shared: list[int] = []
+            pair_jacc: list[float] = []
+            for i in range(len(shown_sets)):
+                for j in range(i + 1, len(shown_sets)):
+                    inter = len(shown_sets[i] & shown_sets[j])
+                    union = len(shown_sets[i] | shown_sets[j])
+                    pair_shared.append(inter)
+                    pair_jacc.append(inter / union if union else 0.0)
+            variety_metrics = {
+                "unique_outfit_ids": len({o.outfit_id for o in hydrated_page}),
+                "unique_garments_shown": len(seen_piece_ids),
+                "total_wardrobe_items": len(items),
+                "avg_shared_garments_per_pair": round(sum(pair_shared) / len(pair_shared), 2) if pair_shared else 0.0,
+                "avg_jaccard_overlap": round(sum(pair_jacc) / len(pair_jacc), 3) if pair_jacc else 0.0,
+            }
+            cov = dict(cached["coverage_meta"])
+            eligible_core = max(1, int(cov.get("eligible_core_items", len(items))))
+            cov["displayed_covered_items"] = len(seen_piece_ids)
+            cov["displayed_coverage_ratio"] = round(len(seen_piece_ids) / eligible_core, 4)
+            cov["cache_hit"] = bool(cached.get("_from_cache", False))
+
+            return RecommendationResponse(
+                user_id=user_id,
+                occasion=occasion,
+                occasion_label=occasion_label,
+                scoring_label=cached["scoring_label"],
+                total_valid_candidates=len(full_list),
+                returned_count=len(hydrated_page),
+                outfits=hydrated_page,
+                gap=cached["gap"],
+                empty_reason=cached["empty_reason"],
+                missing_categories=cached["missing_categories"],
+                pipeline_summary=cached["pipeline_summary"],
+                rerank_summary=cached["rerank_summary"],
+                display_mode=resolved_view_mode,
+                display_mode_label=cached["display_mode_label"],
+                display_mode_note=cached["display_mode_note"],
+                variety_metrics=variety_metrics,
+                anchor_item_id=resolved_anchor_id,
+                anchor_item_name=resolved_anchor_name,
+                offset=safe_offset,
+                has_more=(safe_offset + len(hydrated_page)) < len(full_list),
+                coverage_meta=cov,
+            )
+
+        cached_hit = self._score_cache.get_rec(rec_cache_key)
+        if cached_hit is not None:
+            return _slice_cached_response({**cached_hit, "_from_cache": True})
 
         candidate_items = [
             CandidateItem(
@@ -718,19 +824,52 @@ class WardiqPipelineAdapter:
             for item in items
         ]
 
+        explicit_combos, coverage_meta = build_fair_candidate_combinations(
+            items,
+            self.candidate_rules,
+            max_candidates=250,
+            anchor_item_id=resolved_anchor_id,
+            locked_item_ids=list(locked_tuple) if locked_tuple else None,
+        )
+
         gen_result = generate_candidates(
             candidate_items,
             rules=self.candidate_rules,
             target_split="inference",
             seed=42,
             max_candidates=250,
+            explicit_combinations=explicit_combos,
         )
 
         pair_builder = self._build_pair_feature_builder(items)
-        gap_suggestion = self.analyze_gaps(user_id=user_id, items=items)
+        if include_gap:
+            gap_items = items
+            if len(items) > 40:
+                by_c: dict[str, list[dict[str, Any]]] = {}
+                for it in items:
+                    by_c.setdefault(it["category"], []).append(it)
+                gap_items = [x for pool in by_c.values() for x in pool[:6]]
+            gap_suggestion = self.analyze_gaps(user_id=user_id, items=gap_items)
+        else:
+            gap_suggestion = WardrobeGapSuggestion(
+                has_gap=False,
+                recommended_category=None,
+                headline="Gap analysis deferred",
+                plain_explanation="Skipped during controlled outfit scoring.",
+                unlocked_combinations=0,
+                baseline_combinations=0,
+                projected_combinations=0,
+                unlocked_templates=[],
+                source_label="Deferred",
+                source_module="studio.v2_outfit_controls",
+            )
 
         if not gen_result.valid_candidates:
             missing_cats, empty_reason = self._identify_missing_core_categories(items)
+            if anchor_item is not None:
+                anchor_reason = explain_item_outfit_ineligibility(anchor_item, items)
+                if anchor_reason:
+                    empty_reason = anchor_reason
             pipeline_summary = self._build_pipeline_summary(
                 dominant_pair_mode="m3_lr" if (self.m3_lr_active and pair_builder.items) else (
                     "rule_baseline" if pair_builder.items else "demo_lab_category"
@@ -751,6 +890,11 @@ class WardiqPipelineAdapter:
                 missing_categories=missing_cats,
                 pipeline_summary=pipeline_summary,
                 rerank_summary=None,
+                anchor_item_id=resolved_anchor_id,
+                anchor_item_name=resolved_anchor_name,
+                offset=safe_offset,
+                has_more=False,
+                coverage_meta={**coverage_meta, "displayed_covered_items": 0, "displayed_coverage_ratio": 0.0, "cache_hit": False},
             )
 
         outfits_map = {cand.outfit_id: list(cand.item_ids) for cand in gen_result.valid_candidates}
@@ -783,38 +927,60 @@ class WardiqPipelineAdapter:
             def prob_fn(left_id: str, right_id: str) -> float:
                 left = item_by_id[left_id]
                 right = item_by_id[right_id]
-                cat_rule = self._category_pair_rule_score(left["category"], right["category"])
-                color_harm = self._lab_color_harmony(
-                    left.get("color_palette", []), right.get("color_palette", [])
+                a_id, b_id = (left_id, right_id) if left_id <= right_id else (right_id, left_id)
+                a_it, b_it = item_by_id[a_id], item_by_id[b_id]
+                pair_cache_key = (
+                    a_id,
+                    b_id,
+                    str(a_it.get("updated_at") or ""),
+                    str(b_it.get("updated_at") or ""),
+                    str(a_it.get("category") or ""),
+                    str(b_it.get("category") or ""),
+                    str(a_it.get("dominant_color_hex") or ""),
+                    str(b_it.get("dominant_color_hex") or ""),
+                    bool(a_id in pair_builder.items and b_id in pair_builder.items),
+                    model_cache_ver,
                 )
-
-                both_verified_features = (
-                    left_id in pair_builder.items and right_id in pair_builder.items
-                )
-                if both_verified_features and self.m3_lr_active:
-                    vec = pair_builder.transform_pair(left_id, right_id)
-                    prob = float(self._m3_lr_model.predict_proba(vec.reshape(1, -1))[0, 1])
-                    outfit_pair_modes.add("m3_lr")
-                elif both_verified_features:
-                    vec = pair_builder.transform_pair(left_id, right_id)
-                    ps = score_pair_features(
-                        feature_names=self.pair_feature_names,
-                        feature_values=vec.tolist(),
-                    )
-                    if ps.score is not None:
-                        prob = float(ps.score)
-                        outfit_pair_modes.add("rule_baseline")
-                    else:
-                        prob = 0.58 * color_harm + 0.42 * cat_rule if color_harm is not None else 0.5 * 0.72 + 0.5 * cat_rule
-                        outfit_pair_modes.add("demo_lab_category")
+                cached_pair = self._score_cache.get_pair(pair_cache_key)
+                if cached_pair is not None:
+                    prob, color_harm, cat_rule, mode_used = cached_pair
+                    outfit_pair_modes.add(mode_used)
                 else:
-                    if color_harm is not None:
-                        prob = 0.58 * color_harm + 0.42 * cat_rule
-                    else:
-                        prob = 0.50 * 0.72 + 0.50 * cat_rule
-                    outfit_pair_modes.add("demo_lab_category")
+                    cat_rule = self._category_pair_rule_score(left["category"], right["category"])
+                    color_harm = self._lab_color_harmony(
+                        left.get("color_palette", []), right.get("color_palette", [])
+                    )
 
-                prob = round(max(0.0, min(1.0, prob)), 4)
+                    both_verified_features = (
+                        left_id in pair_builder.items and right_id in pair_builder.items
+                    )
+                    if both_verified_features and self.m3_lr_active:
+                        vec = pair_builder.transform_pair(left_id, right_id)
+                        prob = float(self._m3_lr_model.predict_proba(vec.reshape(1, -1))[0, 1])
+                        mode_used = "m3_lr"
+                    elif both_verified_features:
+                        vec = pair_builder.transform_pair(left_id, right_id)
+                        ps = score_pair_features(
+                            feature_names=self.pair_feature_names,
+                            feature_values=vec.tolist(),
+                        )
+                        if ps.score is not None:
+                            prob = float(ps.score)
+                            mode_used = "rule_baseline"
+                        else:
+                            prob = 0.58 * color_harm + 0.42 * cat_rule if color_harm is not None else 0.5 * 0.72 + 0.5 * cat_rule
+                            mode_used = "demo_lab_category"
+                    else:
+                        if color_harm is not None:
+                            prob = 0.58 * color_harm + 0.42 * cat_rule
+                        else:
+                            prob = 0.50 * 0.72 + 0.50 * cat_rule
+                        mode_used = "demo_lab_category"
+
+                    prob = round(max(0.0, min(1.0, prob)), 4)
+                    outfit_pair_modes.add(mode_used)
+                    self._score_cache.set_pair(pair_cache_key, (prob, color_harm, cat_rule, mode_used))
+
                 pid = f"{left_id}|{right_id}"
                 pair_detail_cache[pid] = PairwiseBreakdown(
                     pair_id=pid,
@@ -956,7 +1122,7 @@ class WardiqPipelineAdapter:
             "bag": 4,
         }
 
-        pool_cap = max(limit * 6, 80) if (resolved_view_mode == "more_variety" or resolved_anchor_id) else limit
+        pool_cap = len(personalized)
         ranked_pool: list[RankedOutfitResponse] = []
         for entry in personalized:
             if entry["new_rank"] is None or entry["final_score"] is None:
@@ -1056,6 +1222,7 @@ class WardiqPipelineAdapter:
                 break
 
         if resolved_view_mode == "more_variety" and len(ranked_pool) > 1:
+            variety_budget = min(len(ranked_pool), max(safe_offset + safe_limit, 60))
             selected: list[RankedOutfitResponse] = [ranked_pool[0]]
             remaining: list[RankedOutfitResponse] = list(ranked_pool[1:])
             piece_counts: dict[str, int] = {}
@@ -1063,7 +1230,7 @@ class WardiqPipelineAdapter:
                 piece_counts[p.id] = piece_counts.get(p.id, 0) + 1
             selected_sets: list[set[str]] = [{p.id for p in ranked_pool[0].pieces}]
 
-            while remaining and len(selected) < limit:
+            while remaining and len(selected) < variety_budget:
                 best_idx = 0
                 best_key: tuple[float, int, str] | None = None
                 for idx, cand_outfit in enumerate(remaining):
@@ -1089,37 +1256,9 @@ class WardiqPipelineAdapter:
                 selected_sets.append(picked_set)
                 for pid in picked_set:
                     piece_counts[pid] = piece_counts.get(pid, 0) + 1
-            ranked_outfits = selected
+            ordered_outfits = selected + remaining
         else:
-            ranked_outfits = ranked_pool[:limit]
-
-        # Annotate display_rank (preserving original ML rank) & repeated garments across earlier displayed cards
-        seen_piece_ids: set[str] = set()
-        for disp_idx, outfit in enumerate(ranked_outfits, start=1):
-            outfit.display_rank = disp_idx
-            outfit.repeated_garment_names = [
-                p.name for p in outfit.pieces if p.id in seen_piece_ids
-            ]
-            for p in outfit.pieces:
-                seen_piece_ids.add(p.id)
-
-        shown_sets = [{p.id for p in o.pieces} for o in ranked_outfits]
-        pair_shared: list[int] = []
-        pair_jacc: list[float] = []
-        for i in range(len(shown_sets)):
-            for j in range(i + 1, len(shown_sets)):
-                inter = len(shown_sets[i] & shown_sets[j])
-                union = len(shown_sets[i] | shown_sets[j])
-                pair_shared.append(inter)
-                pair_jacc.append(inter / union if union else 0.0)
-
-        variety_metrics = {
-            "unique_outfit_ids": len({o.outfit_id for o in ranked_outfits}),
-            "unique_garments_shown": len(seen_piece_ids),
-            "total_wardrobe_items": len(items),
-            "avg_shared_garments_per_pair": round(sum(pair_shared) / len(pair_shared), 2) if pair_shared else 0.0,
-            "avg_jaccard_overlap": round(sum(pair_jacc) / len(pair_jacc), 3) if pair_jacc else 0.0,
-        }
+            ordered_outfits = ranked_pool
 
         if resolved_view_mode == "more_variety":
             display_mode_label = "More variety (Studio display order)"
@@ -1146,26 +1285,21 @@ class WardiqPipelineAdapter:
             "top_overlap_vs_m3": rerank_cmp.get("top_k_overlap"),
         }
 
-        return RecommendationResponse(
-            user_id=user_id,
-            occasion=occasion,
-            occasion_label=occasion_label,
-            scoring_label=self._scoring_banner_label(dominant_pair_mode),
-            total_valid_candidates=len(personalized),
-            returned_count=len(ranked_outfits),
-            outfits=ranked_outfits,
-            gap=gap_suggestion,
-            empty_reason=None,
-            missing_categories=[],
-            pipeline_summary=pipeline_summary,
-            rerank_summary=rerank_summary,
-            display_mode=resolved_view_mode,
-            display_mode_label=display_mode_label,
-            display_mode_note=display_mode_note,
-            variety_metrics=variety_metrics,
-            anchor_item_id=resolved_anchor_id,
-            anchor_item_name=resolved_anchor_name,
-        )
+        cache_payload = {
+            "ordered_outfits": ordered_outfits,
+            "scoring_label": self._scoring_banner_label(dominant_pair_mode),
+            "gap": gap_suggestion,
+            "empty_reason": None,
+            "missing_categories": [],
+            "pipeline_summary": pipeline_summary,
+            "rerank_summary": rerank_summary,
+            "display_mode_label": display_mode_label,
+            "display_mode_note": display_mode_note,
+            "coverage_meta": coverage_meta,
+            "_from_cache": False,
+        }
+        self._score_cache.set_rec(user_id, rec_cache_key, cache_payload)
+        return _slice_cached_response(cache_payload)
 
     def pick_today_outfit(
         self,

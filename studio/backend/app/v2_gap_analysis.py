@@ -14,9 +14,10 @@ Solves the 250-candidate-cap saturation defect without modifying core ML:
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from app.pipeline_adapter import CATEGORY_LABELS, WardiqPipelineAdapter
+from app.v2_candidate_coverage import _DEFAULT_TEMPLATES, exact_structural_combinations
 
 CORE_GAP_CATEGORIES: tuple[str, ...] = ("top", "bottom", "footwear", "outerwear", "one_piece", "bag")
 REDUNDANCY_TARGET: dict[str, int] = {
@@ -27,26 +28,6 @@ REDUNDANCY_TARGET: dict[str, int] = {
     "one_piece": 2,
     "bag": 2,
 }
-
-
-def exact_structural_combinations(counts: dict[str, int]) -> int:
-    """Exact mathematical count of valid WARDIQ core template outfits (no 250-cap truncation).
-
-    Core templates in `configs/m3/candidate_generation_v1.json`:
-      - separates: top * bottom * footwear * (1 + outerwear) * (1 + bag)
-      - one_piece: one_piece * footwear * (1 + outerwear) * (1 + bag)
-    """
-    n_top = max(0, counts.get("top", 0))
-    n_bot = max(0, counts.get("bottom", 0))
-    n_foot = max(0, counts.get("footwear", 0))
-    n_out = max(0, counts.get("outerwear", 0))
-    n_one = max(0, counts.get("one_piece", 0))
-    n_bag = max(0, counts.get("bag", 0))
-
-    layer_bag_factor = (1 + n_out) * (1 + n_bag)
-    separates = n_top * n_bot * n_foot * layer_bag_factor
-    one_pieces = n_one * n_foot * layer_bag_factor
-    return int(separates + one_pieces)
 
 
 def analyze_reliable_wardrobe_gaps(
@@ -62,13 +43,33 @@ def analyze_reliable_wardrobe_gaps(
     available_items = [it for it in items if it.get("availability", "available") == "available"]
     unavailable_count = len(items) - len(available_items)
 
+    templates = adapter.candidate_rules.get("outfit_templates", _DEFAULT_TEMPLATES)
     cat_counts: Counter[str] = Counter(it["category"] for it in available_items)
     core_counts = {c: cat_counts.get(c, 0) for c in CORE_GAP_CATEGORIES}
-    baseline_structural = exact_structural_combinations(core_counts)
+    baseline_structural = exact_structural_combinations(core_counts, templates=templates)
     is_truncated_in_core_pool = baseline_structural > candidate_pool_cap
+    evaluated_combinations_count = min(baseline_structural, candidate_pool_cap)
 
-    # Also invoke frozen core gap analysis strictly for reference WUS metadata (never trusting capped deltas!)
-    core_gap = adapter.analyze_gaps(user_id=user_id, items=available_items)
+    # Invoke frozen core gap analysis for reference WUS metadata on moderate wardrobes;
+    # for very large wardrobes (>40 items) avoid repeated unbounded core enumeration stalls.
+    if len(available_items) <= 40:
+        core_gap = adapter.analyze_gaps(user_id=user_id, items=available_items)
+        core_ref_wus = {
+            "wus_score": core_gap.wus_score,
+            "wus_status": core_gap.wus_status,
+            "wus_config_ref": core_gap.wus_config_ref,
+            "note": "Provisional starting-weight WUS from frozen core gap_analysis; structural counts above are exact.",
+        }
+    else:
+        core_ref_wus = {
+            "wus_score": None,
+            "wus_status": "skipped_large_wardrobe",
+            "wus_config_ref": None,
+            "note": (
+                f"Core enumeration WUS reference skipped for {len(available_items)}-item wardrobe to avoid "
+                "combinatorial explosion; exact analytical structural counts above are complete."
+            ),
+        }
 
     # Colour distribution & versatile underrepresented tones
     color_counts: Counter[str] = Counter(
@@ -96,7 +97,7 @@ def analyze_reliable_wardrobe_gaps(
         existing = core_counts[cat]
         sim_counts = dict(core_counts)
         sim_counts[cat] = existing + 1
-        projected_structural = exact_structural_combinations(sim_counts)
+        projected_structural = exact_structural_combinations(sim_counts, templates=templates)
         structural_gain = projected_structural - baseline_structural
 
         target = REDUNDANCY_TARGET[cat]
@@ -196,8 +197,10 @@ def analyze_reliable_wardrobe_gaps(
         "primary_need": primary_need,
         "secondary_needs": scored_needs[1:3],
         "exact_structural_baseline": baseline_structural,
+        "evaluated_combinations_count": evaluated_combinations_count,
         "evaluated_pool_cap": candidate_pool_cap,
         "is_core_pool_truncated": is_truncated_in_core_pool,
+        "template_count_used": len(templates),
         "available_item_count": len(available_items),
         "unavailable_item_count": unavailable_count,
         "tagged_item_count": tagged_count,
@@ -205,10 +208,5 @@ def analyze_reliable_wardrobe_gaps(
         "recommended_colors": recommended_colors if primary_need else [],
         "coverage_disclosure": coverage_disclosure,
         "is_synthetic_only": True,
-        "core_reference_wus": {
-            "wus_score": core_gap.wus_score,
-            "wus_status": core_gap.wus_status,
-            "wus_config_ref": core_gap.wus_config_ref,
-            "note": "Provisional starting-weight WUS from frozen core gap_analysis; structural counts above are exact.",
-        },
+        "core_reference_wus": core_ref_wus,
     }

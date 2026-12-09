@@ -253,6 +253,19 @@ export interface RecommendationResponse {
   variety_metrics?: VarietyMetrics | null;
   anchor_item_id?: string | null;
   anchor_item_name?: string | null;
+  offset?: number;
+  has_more?: boolean;
+  coverage_meta?: {
+    strategy?: string;
+    eligible_core_items?: number;
+    candidate_covered_items?: number;
+    candidate_coverage_ratio?: number;
+    displayed_covered_items?: number;
+    displayed_coverage_ratio?: number;
+    exact_structural_total?: number;
+    is_truncated?: boolean;
+    cache_hit?: boolean;
+  } | null;
 }
 
 export interface TodayOutfitResponse {
@@ -454,6 +467,8 @@ export interface ControlledOutfitResponse {
   why_this_outfit: string | null;
   pool_exhausted: boolean;
   exhaustion_message: string | null;
+  quality_floor?: number | null;
+  below_floor_withheld_count?: number;
   blocking_constraint: string | null;
   relaxation_options: string[];
   locked_item_ids: string[];
@@ -477,9 +492,11 @@ export interface ReplacePieceAlternative {
 }
 
 export interface ReplacePieceResponse {
+  status?: "ok" | "conflict" | "no_alternatives";
   replace_item_id: string;
   role: string | null;
   alternatives: ReplacePieceAlternative[];
+  blocking_constraint?: string | null;
   message: string;
 }
 

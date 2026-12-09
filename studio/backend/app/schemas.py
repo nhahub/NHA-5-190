@@ -277,6 +277,9 @@ class RecommendationResponse(BaseModel):
     variety_metrics: dict[str, Any] | None = None
     anchor_item_id: str | None = None
     anchor_item_name: str | None = None
+    offset: int = 0
+    has_more: bool = False
+    coverage_meta: dict[str, Any] | None = None
 
 
 class TodayOutfitRequest(BaseModel):
@@ -613,6 +616,7 @@ class CatalogProductImportRequest(BaseModel):
     is_synthetic_fixture: bool = False
     is_active: bool = True
     source_provenance: str = Field(default="admin_manual_import", max_length=160)
+    import_mode: Literal["authoritative_snapshot", "incremental"] = "authoritative_snapshot"
     verified_at: str | None = None
     variants: list[CatalogVariantInput] = Field(min_length=1)
 

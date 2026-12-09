@@ -137,16 +137,19 @@ def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_d
     if not parsed.hostname or parsed.username or parsed.password:
         raise CatalogValidationError("URL must contain a valid hostname without embedded credentials.")
 
-    host = parsed.hostname.lower().rstrip(".")
+    host = parsed.hostname.lower().rstrip(".").strip("[]")
     if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local") or host.endswith(".internal"):
         raise CatalogValidationError("Local, loopback, or internal hostnames are blocked.")
 
-    # Reject raw IP literals (private, loopback, link-local, metadata 169.254.169.254, etc.)
+    # Reject raw IPv4/IPv6 literals (private, loopback, link-local, metadata 169.254.169.254, ULA fd00::/8, etc.)
+    is_ip_literal = False
     try:
         ipaddress.ip_address(host)
-        raise CatalogValidationError("Direct IP literal URLs are blocked for catalog records.")
+        is_ip_literal = True
     except ValueError:
-        pass
+        is_ip_literal = False
+    if is_ip_literal:
+        raise CatalogValidationError("Direct IP literal URLs are blocked for catalog records.")
 
     if allowed_domain:
         dom = allowed_domain.lower().rstrip(".")
@@ -172,6 +175,15 @@ def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_d
             raise CatalogValidationError(f"Could not resolve hostname '{host}'.") from exc
 
     return raw
+
+
+def validate_redirect_chain(
+    urls: list[str], *, allowed_domain: str | None = None, check_dns: bool = False
+) -> list[str]:
+    """Validate every hop in an HTTP redirect chain (string checks alone are insufficient for live fetches)."""
+    if len(urls) > 5:
+        raise CatalogValidationError("Redirect chain exceeds maximum allowed hops (5).")
+    return [validate_catalog_url(u, allowed_domain=allowed_domain, check_dns=check_dns) for u in urls]
 
 
 def seed_candidate_brands(db: StudioDatabase) -> None:
@@ -260,8 +272,18 @@ def import_catalog_products(
     *,
     brand_id: str,
     products: list[dict[str, Any]],
+    import_mode: str = "authoritative_snapshot",
 ) -> dict[str, Any]:
-    """Idempotently import/update reviewed products & variants for a registered brand."""
+    """Idempotently import/update reviewed products & variants for a registered brand.
+
+    `import_mode`:
+      - `authoritative_snapshot` (default): Incoming variant list for a product is authoritative;
+        previously stored variants omitted from the snapshot are retired (`stock_status = 'retired'`).
+      - `incremental`: Updates/inserts only supplied variants; untouched variants remain subject to
+        per-variant freshness checks during matching.
+    """
+    if import_mode not in {"authoritative_snapshot", "incremental"}:
+        raise CatalogValidationError("import_mode must be 'authoritative_snapshot' or 'incremental'.")
     with db.connect() as conn:
         brand = conn.execute("SELECT * FROM catalog_brands WHERE id = ?", (brand_id,)).fetchone()
         if brand is None:
@@ -380,8 +402,10 @@ def import_catalog_products(
                 )
                 inserted += 1
 
+            seen_variant_ext_ids: set[str] = set()
             for var in prod.get("variants") or []:
                 ext_vid = str(var.get("external_variant_id") or var.get("size_label") or "default").strip()
+                seen_variant_ext_ids.add(ext_vid)
                 size_label = str(var.get("size_label") or "Unknown").strip()
                 stock = str(var.get("stock_status") or "unknown").strip().lower()
                 if stock not in {"in_stock", "out_of_stock", "unknown"}:
@@ -430,7 +454,19 @@ def import_catalog_products(
                         ),
                     )
 
-    return {"brand_id": brand_id, "inserted": inserted, "updated": updated}
+            if import_mode == "authoritative_snapshot":
+                existing_vars = conn.execute(
+                    "SELECT id, external_variant_id FROM catalog_variants WHERE product_id = ?",
+                    (product_id,),
+                ).fetchall()
+                for ev in existing_vars:
+                    if str(ev["external_variant_id"]) not in seen_variant_ext_ids:
+                        conn.execute(
+                            "UPDATE catalog_variants SET stock_status = 'out_of_stock', verified_at = ? WHERE id = ?",
+                            (now, ev["id"]),
+                        )
+
+    return {"brand_id": brand_id, "inserted": inserted, "updated": updated, "import_mode": import_mode}
 
 
 def set_catalog_product_status(
@@ -550,6 +586,12 @@ def match_catalog_products_to_gap(
             # Never infer in_stock from size labels alone — require explicit stock_status == 'in_stock'
             if v["stock_status"] != "in_stock":
                 continue
+            # Enforce variant-level freshness (not just parent product timestamp!)
+            try:
+                if not v.get("verified_at") or parse_utc_iso(str(v["verified_at"])) < stale_cutoff:
+                    continue
+            except Exception:
+                continue
             # If user set an EGP budget, strictly require known EGP currency and price <= budget
             if max_budget is not None:
                 if v["currency"] != "EGP" or v["price_amount"] is None or float(v["price_amount"]) > float(max_budget):
@@ -560,21 +602,44 @@ def match_catalog_products_to_gap(
             eligible_variants.append(v)
 
         if not eligible_variants:
-            filtered_reasons.append(f"{prod['title']}: no eligible in-stock variant matching size/EGP budget")
+            filtered_reasons.append(f"{prod['title']}: no fresh in-stock variant matching size/EGP budget")
             continue
 
         best_var = eligible_variants[0]
-        # Score relevance: colour alignment with gap + non-redundancy against existing same-category colours
+        # Preliminary category-pair and declared-color filter (NOT trained visual compatibility!)
         same_cat_colors = {it["dominant_color_name"].lower() for it in existing_same_cat}
         col_lower = prod["color_name"].lower()
         color_bonus = 0.20 if col_lower in rec_colors else 0.0
         redundancy_pen = 0.15 if col_lower in same_cat_colors else 0.0
         score = round(0.75 + color_bonus - redundancy_pen, 4)
 
-        supporting = [
-            {"id": it["id"], "name": it["name"], "category": it["category"], "color": it["dominant_color_name"]}
-            for it in complementary_items[:3]
+        # Only cite owned items that belong to a structurally valid complementary category for `target_cat`,
+        # and explicitly disclose that this is preliminary category/color filtering (never fabricated ML pairing).
+        from wardiq.compatibility.candidate_generator import load_candidate_rules
+
+        valid_partner_cats = {
+            (p[1] if p[0] == target_cat else p[0])
+            for p in load_candidate_rules().get("relevant_category_pairs", [])
+            if len(p) == 2 and target_cat in p
+        }
+        neutral_colors = {"black", "white", "gray", "grey", "navy", "beige", "cream", "charcoal", "off-white"}
+        partner_candidates = [
+            it
+            for it in available_items
+            if it["category"] in valid_partner_cats
+            and (
+                col_lower in neutral_colors
+                or str(it.get("dominant_color_name", "")).lower() in neutral_colors
+            )
         ]
+        supporting = (
+            [
+                {"id": it["id"], "name": it["name"], "category": it["category"], "color": it["dominant_color_name"]}
+                for it in partner_candidates[:3]
+            ]
+            if col_lower != "unknown"
+            else []
+        )
         price_str = (
             f"{best_var['price_amount']:.0f} {best_var['currency']}"
             + (" (excludes delivery)" if best_var["price_excludes_delivery"] else "")
@@ -582,8 +647,9 @@ def match_catalog_products_to_gap(
             else "Price unavailable"
         )
         why = (
-            f"Fills your {primary_need['label']} need (+{primary_need['exact_structural_gain']:,} exact structural "
-            f"combinations) in {prod['color_name']} · {price_str} · Size {best_var['size_label']} in stock."
+            f"Preliminary category & color match for your {primary_need['label']} need "
+            f"(+{primary_need['exact_structural_gain']:,} exact structural combinations) in {prod['color_name']} · "
+            f"{price_str} · Size {best_var['size_label']} in stock (verified {str(best_var['verified_at'])[:10]})."
         )
 
         matched.append(
@@ -602,6 +668,11 @@ def match_catalog_products_to_gap(
                 "is_synthetic_fixture": bool(prod["is_synthetic_fixture"]),
                 "verified_at": prod["verified_at"],
                 "source_provenance": prod["source_provenance"],
+                "evaluation_mode": "preliminary_category_and_color_filter",
+                "evaluation_note": (
+                    "Matched via preliminary category, neutral-color, budget, size, and freshness filters only; "
+                    "no trained visual compatibility scoring has been run on external product photos."
+                ),
                 "matched_variant": {
                     "size_label": best_var["size_label"],
                     "price_amount": best_var["price_amount"],

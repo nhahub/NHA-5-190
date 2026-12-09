@@ -364,10 +364,11 @@ def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_fact
     app = build()
     adapter = app.state.adapter
 
-    # 1. Exact structural combinatorics check
+    # 1. Exact structural combinatorics check (derived from frozen 6 templates: separates_core/outerwear/bag + one_piece_core/outerwear/bag)
     assert exact_structural_combinations({"top": 0, "bottom": 3, "footwear": 2}) == 0
     assert exact_structural_combinations({"top": 2, "bottom": 2, "footwear": 2}) == 8
-    assert exact_structural_combinations({"top": 8, "bottom": 6, "footwear": 5, "outerwear": 4, "bag": 3}) == 4800
+    assert exact_structural_combinations({"top": 1, "bottom": 1, "footwear": 1, "outerwear": 1, "one_piece": 1, "bag": 1}) == 6
+    assert exact_structural_combinations({"top": 8, "bottom": 6, "footwear": 5, "outerwear": 4, "bag": 3}) == 1920
 
     # 2. Large 30-item wardrobe well above 250-candidate ceiling (must NEVER produce capped 0 gain!)
     large_items: list[dict[str, Any]] = []
@@ -393,12 +394,12 @@ def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_fact
     large_gap = analyze_reliable_wardrobe_gaps(
         adapter=adapter, user_id="u_large", items=large_items, occasion="smart_casual"
     )
-    assert large_gap["exact_structural_baseline"] == 4800
+    assert large_gap["exact_structural_baseline"] == 1920
     assert large_gap["is_core_pool_truncated"] is True
     assert large_gap["coverage_disclosure"]
     assert large_gap["outcome"] == "useful_addition_identified"
     assert large_gap["primary_need"]["category"] == "one_piece"
-    assert large_gap["primary_need"]["exact_structural_gain"] == 100
+    assert large_gap["primary_need"]["exact_structural_gain"] == 40
     assert large_gap["primary_need"]["compatibility_qualified_gain"] is None
 
     # 3. Balanced wardrobe with every core category well-stocked -> valid `no_useful_addition`

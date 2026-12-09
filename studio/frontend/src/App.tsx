@@ -97,6 +97,8 @@ export function App() {
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadHintCategory, setUploadHintCategory] = useState<string | null>(null);
+  const [lastUploadedItem, setLastUploadedItem] = useState<GarmentItem | null>(null);
+  const [loadingMoreOutfits, setLoadingMoreOutfits] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [switchingDemo, setSwitchingDemo] = useState(false);
@@ -179,6 +181,8 @@ export function App() {
     setWearSummary(null);
     setMovement(null);
     setAnchorItem(null);
+    setLastUploadedItem(null);
+    setLoadingMoreOutfits(false);
     setForceQuizOpen(false);
     setWorkspaceLoading(false);
     setWorkspaceError(null);
@@ -373,6 +377,8 @@ export function App() {
     setWearSummary(null);
     setMovement(null);
     setAnchorItem(null);
+    setLastUploadedItem(null);
+    setLoadingMoreOutfits(false);
     setForceQuizOpen(false);
     setWorkspaceError(null);
     setRecommendationsError(null);
@@ -604,9 +610,46 @@ export function App() {
   const handleItemSaved = async (saved: GarmentItem, expectedGen: number) => {
     if (expectedGen !== sessionGenRef.current) return;
     setMovement(null);
+    setLastUploadedItem(saved);
     await refreshWorkspace(occasion, expectedGen, viewMode);
     if (expectedGen !== sessionGenRef.current) return;
     showToast(`Added "${saved.name}" (${saved.dominant_color_name}) to your wardrobe`);
+  };
+
+  const handleLoadMoreOutfits = async () => {
+    if (!recommendations || !recommendations.has_more || loadingMoreOutfits) return;
+    const gen = sessionGenRef.current;
+    const viewSeq = recViewSeqRef.current;
+    const nextOffset = recommendations.outfits.length;
+    setLoadingMoreOutfits(true);
+    try {
+      const nextPage = await api.getRecommendations(
+        occasion,
+        12,
+        viewMode,
+        anchorItem?.id ?? null,
+        nextOffset
+      );
+      if (gen !== sessionGenRef.current || viewSeq !== recViewSeqRef.current) return;
+      setRecommendations((prev) => {
+        if (!prev) return nextPage;
+        const existingIds = new Set(prev.outfits.map((o) => o.outfit_id));
+        const merged = [
+          ...prev.outfits,
+          ...nextPage.outfits.filter((o) => !existingIds.has(o.outfit_id)),
+        ];
+        return {
+          ...nextPage,
+          outfits: merged,
+          returned_count: merged.length,
+        };
+      });
+    } catch (err) {
+      if (gen !== sessionGenRef.current || viewSeq !== recViewSeqRef.current) return;
+      setRecommendationsError(err instanceof Error ? err.message : "Could not load more outfits.");
+    } finally {
+      if (gen === sessionGenRef.current) setLoadingMoreOutfits(false);
+    }
   };
 
   const handleWardrobeChanged = async (message: string, expectedGen: number) => {
@@ -815,6 +858,45 @@ export function App() {
       )}
 
       <main id="main-content" className="studio-main">
+        {lastUploadedItem && (
+          <div
+            className="alert-success"
+            role="status"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+              marginBottom: 14,
+            }}
+          >
+            <span>
+              <strong>New garment ready:</strong> &quot;{lastUploadedItem.name}&quot; was added to your wardrobe.
+            </span>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const target = lastUploadedItem;
+                  setLastUploadedItem(null);
+                  void handleStylePiece(target);
+                }}
+              >
+                <Sparkles size={13} />
+                Style this new piece
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setLastUploadedItem(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {permissionNotice && (
           <div
             className="alert-error"
@@ -875,6 +957,8 @@ export function App() {
             onNotify={(msg) => { if (renderSessionGen === sessionGenRef.current) showToast(msg); }}
             onOpenUpload={handleOpenUpload}
             onRetry={() => refreshWorkspace(occasion, renderSessionGen, viewMode, anchorItem?.id ?? null)}
+            onLoadMore={handleLoadMoreOutfits}
+            loadingMore={loadingMoreOutfits}
           />
         )}
 
