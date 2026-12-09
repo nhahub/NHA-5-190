@@ -884,6 +884,7 @@ export function App() {
             ownerName={user.name}
             items={items}
             categories={metadata.categories}
+            subcategories={metadata.subcategories}
             styleTags={metadata.style_tags}
             weatherConditions={metadata.weather_conditions}
             loading={workspaceLoading}
@@ -984,6 +985,7 @@ export function App() {
         open={uploadOpen}
         ownerName={user.name}
         categories={metadata.categories}
+        subcategories={metadata.subcategories}
         styleTags={metadata.style_tags}
         weatherConditions={metadata.weather_conditions}
         suggestedHintCategory={uploadHintCategory}

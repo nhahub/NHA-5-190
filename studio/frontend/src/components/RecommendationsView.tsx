@@ -25,6 +25,7 @@ import type {
   WearLogSummaryResponse,
   WeatherConditionMeta,
 } from "../types";
+import { ControlledOutfitStudio } from "./ControlledOutfitStudio";
 import { OutfitCompareModal } from "./OutfitCompareModal";
 import { TodayOutfitCard } from "./TodayOutfitCard";
 
@@ -188,6 +189,17 @@ export function RecommendationsView({
           wearSummary={wearSummary}
           savingOutfitId={savingOutfitId}
           onToggleSaveOutfit={onToggleSaveOutfit}
+          onWearLogged={() => onWearLogged?.()}
+          onNotify={(msg) => onNotify?.(msg)}
+        />
+      )}
+
+      {!anchorItemId && data && data.outfits.length > 0 && (
+        <ControlledOutfitStudio
+          occasion={occasion}
+          occasionLabel={occasions.find((o) => o.id === occasion)?.label ?? occasion}
+          categories={categories}
+          initialOutfit={data.outfits[0]}
           onWearLogged={() => onWearLogged?.()}
           onNotify={(msg) => onNotify?.(msg)}
         />

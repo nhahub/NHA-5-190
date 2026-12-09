@@ -27,6 +27,13 @@ export function AccountSettingsView({
   const [preferredOccasions, setPreferredOccasions] = useState<string[]>(user.preferred_occasions);
   const [stylePrefs, setStylePrefs] = useState<string[]>(user.style_preferences);
   const [avoidedColors, setAvoidedColors] = useState<string[]>(user.avoided_colors ?? []);
+  const [maxBudgetEgp, setMaxBudgetEgp] = useState<string>(
+    user.max_budget_egp != null ? String(user.max_budget_egp) : ""
+  );
+  const [sizeTop, setSizeTop] = useState<string>(user.size_top ?? "");
+  const [sizeBottom, setSizeBottom] = useState<string>(user.size_bottom ?? "");
+  const [sizeFootwear, setSizeFootwear] = useState<string>(user.size_footwear ?? "");
+  const [shoppingPref, setShoppingPref] = useState<string>(user.shopping_preference ?? "no_preference");
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -65,12 +72,23 @@ export function AccountSettingsView({
     }
     setSavingProfile(true);
     try {
+      const parsedBudget = maxBudgetEgp.trim() === "" ? null : Number(maxBudgetEgp);
+      if (parsedBudget !== null && (!Number.isFinite(parsedBudget) || parsedBudget < 0)) {
+        setProfileError("Maximum budget must be a valid non-negative amount in EGP.");
+        setSavingProfile(false);
+        return;
+      }
       const updated = await api.updateAccount({
         name: name.trim(),
         default_occasion: defaultOccasion,
         preferred_occasions: preferredOccasions.length > 0 ? preferredOccasions : [defaultOccasion],
         style_preferences: stylePrefs,
         avoided_colors: avoidedColors,
+        max_budget_egp: parsedBudget !== null ? Math.round(parsedBudget) : null,
+        size_top: sizeTop.trim() || null,
+        size_bottom: sizeBottom.trim() || null,
+        size_footwear: sizeFootwear.trim() || null,
+        shopping_preference: shoppingPref,
       });
       setProfileMsg("Profile and occasion preferences saved.");
       onUserUpdated(updated, "Updated your profile settings.");
@@ -285,6 +303,100 @@ export function AccountSettingsView({
                 </div>
               </div>
             )}
+
+            <div className="field-group" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border-subtle)" }}>
+              <span className="field-label">
+                Optional shopping &amp; fit preferences (for independent Egyptian brand catalog matching)
+              </span>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginTop: 6 }}>
+                <div>
+                  <label className="field-label" htmlFor="settings-max-budget" style={{ fontSize: 12 }}>
+                    Max item budget (EGP)
+                  </label>
+                  <input
+                    id="settings-max-budget"
+                    type="number"
+                    min={0}
+                    max={500000}
+                    step={50}
+                    className="text-input"
+                    placeholder="e.g. 2500"
+                    value={maxBudgetEgp}
+                    onChange={(e) => setMaxBudgetEgp(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="settings-shopping-pref" style={{ fontSize: 12 }}>
+                    Shopping preference
+                  </label>
+                  <select
+                    id="settings-shopping-pref"
+                    className="select-input"
+                    value={shoppingPref}
+                    onChange={(e) => setShoppingPref(e.target.value)}
+                  >
+                    {(metadata.shopping_preferences && metadata.shopping_preferences.length > 0
+                      ? metadata.shopping_preferences
+                      : [
+                          { id: "no_preference", label: "No preference" },
+                          { id: "menswear", label: "Menswear (+ unisex)" },
+                          { id: "womenswear", label: "Womenswear (+ unisex)" },
+                          { id: "mixed", label: "Mixed (all)" },
+                        ]
+                    ).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="settings-size-top" style={{ fontSize: 12 }}>
+                    Top / Outerwear size
+                  </label>
+                  <input
+                    id="settings-size-top"
+                    type="text"
+                    maxLength={24}
+                    className="text-input"
+                    placeholder="e.g. M, L, XL"
+                    value={sizeTop}
+                    onChange={(e) => setSizeTop(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="settings-size-bottom" style={{ fontSize: 12 }}>
+                    Bottom size
+                  </label>
+                  <input
+                    id="settings-size-bottom"
+                    type="text"
+                    maxLength={24}
+                    className="text-input"
+                    placeholder="e.g. 32, M"
+                    value={sizeBottom}
+                    onChange={(e) => setSizeBottom(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label" htmlFor="settings-size-footwear" style={{ fontSize: 12 }}>
+                    Footwear size
+                  </label>
+                  <input
+                    id="settings-size-footwear"
+                    type="text"
+                    maxLength={24}
+                    className="text-input"
+                    placeholder="e.g. 42, EU 39"
+                    value={sizeFootwear}
+                    onChange={(e) => setSizeFootwear(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--ink-muted)", marginTop: 6 }}>
+                WARDIQ never infers gender from names/photos or assumes equivalent fit across brands. Catalog prices exclude delivery unless stated.
+              </div>
+            </div>
 
             {onOpenStyleQuiz && (
               <div style={{ marginBottom: 12 }}>

@@ -2129,4 +2129,147 @@ test("trip planner ignores a delayed response after trip length changes", async 
   await expect(page.getByText("Current five-day plan", { exact: true })).toBeVisible();
   await expect(page.getByText("Stale three-day plan", { exact: true })).toHaveCount(0);
 });
+
+test("Studio v2 controlled outfit lock, replace, undo, reliable additions, and shopping preferences", async ({
+  page,
+}) => {
+  const twoRecs = buildTwoOutfitRecs(
+    MOCK_USER.id,
+    { id: "cand_v2_1", pieceName: "Ivory Oversized Shirt", final: 0.84, feedback: null, pref: null },
+    { id: "cand_v2_2", pieceName: "Charcoal Knit Crewneck", final: 0.79, feedback: null, pref: null }
+  );
+  await setupSignedInMocks(page, { recommendations: twoRecs });
+
+  let controlledReqBody: Record<string, unknown> | null = null;
+  await page.route("**/api/recommendations/controlled", async (route) => {
+    controlledReqBody = JSON.parse(route.request().postData() || "{}") as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        outfit: twoRecs.outfits[1],
+        alternatives: [],
+        occasion: "smart_casual",
+        occasion_label: "Smart Casual",
+        selection_policy_label: "Studio v2 Controlled Regeneration",
+        why_this_outfit: "Changed unlocked core pieces while keeping locked items fixed.",
+        pool_exhausted: false,
+        exhaustion_message: null,
+        blocking_constraint: null,
+        relaxation_options: [],
+        locked_item_ids: controlledReqBody.locked_item_ids ?? [],
+        excluded_item_ids: [],
+        candidate_pool_meta: { available_items: 12, eligible_candidates: 8, pool_cap: 250, is_pool_capped: false },
+      }),
+    });
+  });
+
+  await page.route("**/api/recommendations/replace-piece", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        replace_item_id: twoRecs.outfits[1].pieces[0].id,
+        role: "top",
+        message: "Found 1 valid same-role replacement.",
+        alternatives: [
+          {
+            replacement_item_id: "item_alt_hoodie",
+            replacement_item_name: "Forest Heavyweight Hoodie",
+            replacement_color_name: "Green",
+            replacement_subcategory: "hoodie",
+            outfit: {
+              ...twoRecs.outfits[1],
+              outfit_id: "cand_v2_swapped",
+              pieces: [
+                { ...twoRecs.outfits[1].pieces[0], id: "item_alt_hoodie", name: "Forest Heavyweight Hoodie" },
+                ...twoRecs.outfits[1].pieces.slice(1),
+              ],
+            },
+            reason: "Replaces top with Forest Heavyweight Hoodie (Green) · 81% final.",
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.route("**/api/gaps/v2**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        analysis_version: "wardiq-studio-gap-v2.0",
+        outcome: "useful_addition_identified",
+        headline: "Consider adding Outerwear",
+        summary: "Adds 480 exact structural combinations across your available wardrobe.",
+        exact_structural_baseline: 480,
+        evaluated_pool_cap: 250,
+        is_core_pool_truncated: true,
+        coverage_disclosure: "Core compatibility scoring evaluates up to 250 candidates; structural count is exact.",
+        available_item_count: 14,
+        unavailable_item_count: 1,
+        primary_need: {
+          category: "outerwear",
+          label: "Outerwear",
+          existing_count: 0,
+          exact_structural_gain: 480,
+          projected_structural_combinations: 960,
+          redundancy_penalty: 0,
+          utility_score: 0.9,
+          recommended_colors: ["Black", "Beige"],
+          reason: "Adds 480 exact structural combinations.",
+        },
+        secondary_needs: [],
+        is_synthetic_only: true,
+      }),
+    });
+  });
+
+  await page.route("**/api/catalog/matches**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "catalog_inactive",
+        message: "No independent Egyptian brand feeds are currently active — candidate brands are pending_review.",
+        target_category: "outerwear",
+        matches: [],
+        catalog_stats: { approved_brands: 0, pending_review_brands: 5, inactive_brands: 5, active_real_products: 0 },
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /Controlled Outfit Studio/i })).toBeVisible();
+
+  // Open Controlled Outfit Studio, lock a piece, generate another, replace, then undo
+  await page.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
+  await page.getByRole("button", { name: "Lock", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Locked", exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Generate another", exact: true }).click();
+  await expect(page.getByText(/Changed unlocked core pieces/i)).toBeVisible();
+  expect(Array.isArray(controlledReqBody?.locked_item_ids)).toBe(true);
+  expect((controlledReqBody?.locked_item_ids as string[]).length).toBe(1);
+
+  await page.getByRole("button", { name: "Replace", exact: true }).first().click();
+  await expect(page.getByText("Forest Heavyweight Hoodie", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use piece", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Previous \(2\)/i })).toBeVisible();
+  await page.getByRole("button", { name: /Previous \(2\)/i }).click();
+
+  // Open Reliable Additions & Egyptian Brand Catalog drawer
+  await page.getByRole("button", { name: /Reliable Additions & Brands/i }).click();
+  await expect(page.getByText("Consider adding Outerwear")).toBeVisible();
+  await expect(page.getByText(/Core pool capped at 250/i)).toBeVisible();
+  await expect(page.getByText(/pending_review/i)).toBeVisible();
+
+  // Check optional EGP budget & size fields in Settings
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel(/Max item budget \(EGP\)/i)).toBeVisible();
+  await expect(page.getByLabel(/Top \/ Outerwear size/i)).toBeVisible();
+  await expect(page.getByLabel(/Bottom size/i)).toBeVisible();
+  await expect(page.getByLabel(/Footwear size/i)).toBeVisible();
+  await expect(page.getByLabel(/Shopping preference/i)).toBeVisible();
+});
 });

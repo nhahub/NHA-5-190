@@ -39,6 +39,11 @@ class UserPublic(BaseModel):
     style_preferences: list[str]
     avoided_colors: list[str] = Field(default_factory=list)
     onboarding_completed: bool = True
+    max_budget_egp: int | None = None
+    size_top: str | None = None
+    size_bottom: str | None = None
+    size_footwear: str | None = None
+    shopping_preference: str = "no_preference"
     demo_template_id: str | None = None
     expires_at: str | None = None
     created_at: str
@@ -76,6 +81,11 @@ class AccountUpdateRequest(BaseModel):
     style_preferences: list[str] | None = None
     avoided_colors: list[str] | None = None
     onboarding_completed: bool | None = None
+    max_budget_egp: int | None = Field(default=None, ge=0, le=500000)
+    size_top: str | None = Field(default=None, max_length=24)
+    size_bottom: str | None = Field(default=None, max_length=24)
+    size_footwear: str | None = Field(default=None, max_length=24)
+    shopping_preference: str | None = Field(default=None, max_length=32)
 
 
 class OnboardingRequest(BaseModel):
@@ -101,9 +111,12 @@ class GarmentItem(BaseModel):
     user_id: str
     name: str
     category: str
+    subcategory: str | None = None
+    availability: Literal["available", "laundry", "unavailable"] = "available"
     style_tags: list[str]
     season_tags: list[str] = Field(default_factory=list)
     photo_url: str
+    image_sha256: str | None = None
     dominant_color_name: str
     dominant_color_hex: str
     color_palette: list[ColorSwatch]
@@ -111,6 +124,11 @@ class GarmentItem(BaseModel):
     category_source: str
     predicted_category: str | None = None
     prediction_confidence: float | None = None
+    recognition_model_version: str | None = None
+    recognition_suggested_category: str | None = None
+    recognition_suggested_subcategory: str | None = None
+    recognition_confidence_band: str | None = None
+    recognition_user_corrected: bool = False
     width: int
     height: int
     created_at: str
@@ -120,6 +138,8 @@ class GarmentItem(BaseModel):
 class GarmentUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     category: str | None = None
+    subcategory: str | None = Field(default=None, max_length=64)
+    availability: Literal["available", "laundry", "unavailable"] | None = None
     style_tags: list[str] | None = None
     season_tags: list[str] | None = None
 
@@ -156,6 +176,9 @@ class PhotoInspectionResponse(BaseModel):
     suggested_style_tags: list[str] = Field(default_factory=list)
     suggested_season_tags: list[str] = Field(default_factory=list)
     suggestion_note: str | None = None
+    image_sha256: str | None = None
+    duplicate_matches: list[dict[str, Any]] = Field(default_factory=list)
+    recognition_v2: dict[str, Any] | None = None
 
 
 class OutfitPiece(BaseModel):
@@ -306,6 +329,7 @@ class WearLogRecord(BaseModel):
     pieces: list[OutfitPiece]
     notes: str
     created_at: str
+    duplicate_prevented: bool = False
 
 
 class WearStatsItem(BaseModel):
@@ -355,6 +379,8 @@ class TripPlanResponse(BaseModel):
 class FeedbackRequest(BaseModel):
     outfit_id: str = Field(min_length=1, max_length=120)
     action: Literal["like", "dislike", "clear"]
+    dislike_reason: str | None = Field(default=None, max_length=64)
+    dislike_note: str = Field(default="", max_length=240)
 
 
 class FeedbackResponse(BaseModel):
@@ -478,10 +504,134 @@ class ProjectStatusResponse(BaseModel):
 
 class MetadataResponse(BaseModel):
     categories: list[dict[str, Any]]
+    subcategories: list[dict[str, str]] = Field(default_factory=list)
     occasions: list[dict[str, str]]
     style_tags: list[str]
     weather_conditions: list[dict[str, str]] = Field(default_factory=list)
     avoidable_colors: list[str] = Field(default_factory=list)
+    availability_states: list[dict[str, str]] = Field(default_factory=list)
+    shopping_preferences: list[dict[str, str]] = Field(default_factory=list)
+    dislike_reasons: list[dict[str, str]] = Field(default_factory=list)
+    feature_flags: dict[str, bool] = Field(default_factory=dict)
     demo_templates: list[DemoTemplateSummary]
     upload_limits: dict[str, Any]
     auth_policy: dict[str, Any]
+
+
+# ----------------------------------------------------------------------
+# Studio v2 Schemas: Controlled Outfits, Replacements, Gap v2, Catalog, Weather
+# ----------------------------------------------------------------------
+class ControlledOutfitRequest(BaseModel):
+    occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    locked_item_ids: list[str] = Field(default_factory=list)
+    excluded_item_ids: list[str] = Field(default_factory=list)
+    shown_outfit_ids: list[str] = Field(default_factory=list)
+    previous_outfit_id: str | None = None
+    record_shown: bool = True
+
+
+class ControlledOutfitResponse(BaseModel):
+    outfit: RankedOutfitResponse | None = None
+    occasion: str
+    occasion_label: str
+    selection_policy: str
+    status: Literal["ok", "conflict", "exhausted", "empty"]
+    message: str
+    why_this_outfit: str | None = None
+    blocking_constraint: str | None = None
+    relaxation_suggestions: list[str] = Field(default_factory=list)
+    eligible_candidate_count: int = 0
+    total_candidate_count: int = 0
+    candidate_pool_capped: bool = False
+    candidate_pool_cap: int = 250
+    core_changed_from_previous: bool | None = None
+    locked_item_ids: list[str] = Field(default_factory=list)
+    excluded_item_ids: list[str] = Field(default_factory=list)
+    unavailable_excluded_count: int = 0
+    persisted_shown_count: int = 0
+
+
+class ReplacePieceRequest(BaseModel):
+    occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    current_outfit_item_ids: list[str] = Field(min_length=2, max_length=6)
+    replace_item_id: str = Field(min_length=1, max_length=64)
+    locked_item_ids: list[str] = Field(default_factory=list)
+    excluded_item_ids: list[str] = Field(default_factory=list)
+    limit: int = Field(default=3, ge=1, le=5)
+
+
+class ReplacementOptionResponse(BaseModel):
+    replacement_item: OutfitPiece
+    outfit: RankedOutfitResponse
+    score_delta: float
+    reason: str
+
+
+class ReplacePieceResponse(BaseModel):
+    status: Literal["ok", "conflict", "no_alternatives"]
+    message: str
+    replaced_item_id: str
+    replaced_category: str | None = None
+    alternatives: list[ReplacementOptionResponse] = Field(default_factory=list)
+    blocking_constraint: str | None = None
+
+
+class CatalogBrandUpsertRequest(BaseModel):
+    id: str = Field(min_length=2, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    domain: str = Field(min_length=3, max_length=120)
+    homepage_url: str = Field(min_length=8, max_length=300)
+    status: Literal["pending_review", "approved_active", "inactive"] = "pending_review"
+    access_basis: str = Field(default="unverified", max_length=120)
+    permission_note: str = Field(default="", max_length=400)
+    caution_note: str = Field(default="", max_length=400)
+
+
+class CatalogVariantInput(BaseModel):
+    variant_key: str = Field(min_length=1, max_length=120)
+    size_label: str = Field(min_length=1, max_length=32)
+    price_amount: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=12)
+    availability: Literal["in_stock", "out_of_stock", "unknown", "stale"] = "unknown"
+    verified_at: str | None = None
+
+
+class CatalogProductImportRequest(BaseModel):
+    brand_id: str = Field(min_length=2, max_length=64)
+    external_id: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=180)
+    product_url: str = Field(min_length=8, max_length=400)
+    image_url: str | None = Field(default=None, max_length=400)
+    image_permission_basis: str | None = Field(default=None, max_length=120)
+    source_category: str = Field(min_length=1, max_length=120)
+    mapped_category: str = Field(min_length=1, max_length=64)
+    mapped_subcategory: str | None = Field(default=None, max_length=64)
+    color_name: str = Field(default="Unknown", max_length=64)
+    retailer_classification: Literal["menswear", "womenswear", "unisex", "unspecified"] = "unspecified"
+    size_guide_url: str | None = Field(default=None, max_length=400)
+    price_excludes_delivery: bool = True
+    is_synthetic_fixture: bool = False
+    is_active: bool = True
+    source_provenance: str = Field(default="admin_manual_import", max_length=160)
+    verified_at: str | None = None
+    variants: list[CatalogVariantInput] = Field(min_length=1)
+
+
+class CatalogProductStatusUpdateRequest(BaseModel):
+    is_active: bool
+
+
+class WeatherForecastResponse(BaseModel):
+    status: str
+    source: str
+    live_weather_enabled: bool
+    city: str | None = None
+    country: str | None = None
+    timezone: str | None = None
+    units: str = "metric"
+    temperature_c: float | None = None
+    weather_condition: str | None = None
+    fetched_at: str | None = None
+    expires_at: str | None = None
+    is_stale: bool = False
+    note: str

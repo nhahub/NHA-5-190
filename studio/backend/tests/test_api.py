@@ -649,8 +649,8 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
     conn.close()
 
     applied = run_migrations(legacy_db)
-    assert len(applied) == 4
-    assert get_schema_version(legacy_db) == 4
+    assert len(applied) == 5
+    assert get_schema_version(legacy_db) == 5
     assert run_migrations(legacy_db) == []
 
     db = StudioDatabase(db_path=legacy_db, auto_migrate=False)
@@ -724,7 +724,7 @@ def test_wardiq_ml_pipeline_context_null_rerank_and_wus(app_factory) -> None:
         status_res = client.get("/api/status")
         assert status_res.status_code == 200
         status_json = status_res.json()
-        assert status_json["schema_version"] == 4
+        assert status_json["schema_version"] == 5
         cap_ids = {c["id"]: c["status"] for c in status_json["capabilities"]}
         assert cap_ids["m4_context"] == "connected_wardiq"
         assert cap_ids["m4_rerank"] == "connected_wardiq"
@@ -1289,10 +1289,10 @@ def test_schema_three_upgrade_preserves_existing_login_and_preferences(app_facto
         conn.execute("ALTER TABLE users DROP COLUMN onboarding_completed")
         conn.execute("ALTER TABLE users DROP COLUMN avoided_colors_json")
         conn.execute("ALTER TABLE user_wardrobe_items DROP COLUMN season_tags_json")
-        conn.execute("DELETE FROM schema_migrations WHERE version = 4")
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 4")
     assert get_schema_version(db_path) == 3
     upgraded = build()
-    assert get_schema_version(db_path) == 4
+    assert get_schema_version(db_path) == 5
     after = StudioDatabase(db_path=db_path).get_user_by_id(user_id)
     assert after["password_hash"] == before["password_hash"]
     assert after["style_preferences"] == ["minimalist"]

@@ -358,6 +358,143 @@ def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
     return {"added_columns": added, "created_wear_logs": 1}
 
 
+def _migration_005_studio_v2_next(conn: sqlite3.Connection) -> dict[str, int]:
+    """Additive Studio v2 schema: recognition metadata, availability, history, dislike reasons, catalog, weather cache."""
+    user_cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    item_cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(user_wardrobe_items)").fetchall()
+    }
+    added = 0
+    for col_name, col_ddl in (
+        ("max_budget_egp", "REAL"),
+        ("size_top", "TEXT"),
+        ("size_bottom", "TEXT"),
+        ("size_footwear", "TEXT"),
+        ("shopping_preference", "TEXT NOT NULL DEFAULT 'no_preference'"),
+    ):
+        if col_name not in user_cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_ddl}")
+            added += 1
+
+    for col_name, col_ddl in (
+        ("subcategory", "TEXT"),
+        ("availability", "TEXT NOT NULL DEFAULT 'available'"),
+        ("image_sha256", "TEXT"),
+        ("recognition_model_version", "TEXT"),
+        ("recognition_suggested_category", "TEXT"),
+        ("recognition_suggested_subcategory", "TEXT"),
+        ("recognition_confidence", "REAL"),
+        ("recognition_confidence_band", "TEXT"),
+        ("recognition_user_corrected", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if col_name not in item_cols:
+            conn.execute(f"ALTER TABLE user_wardrobe_items ADD COLUMN {col_name} {col_ddl}")
+            added += 1
+
+    conn.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_wardrobe_owner_availability
+            ON user_wardrobe_items(user_id, availability);
+        CREATE INDEX IF NOT EXISTS idx_wardrobe_owner_sha256
+            ON user_wardrobe_items(user_id, image_sha256);
+
+        CREATE TABLE IF NOT EXISTS outfit_feedback_reasons (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            event_id TEXT NOT NULL,
+            outfit_id TEXT NOT NULL,
+            reason_code TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_feedback_reasons_owner
+            ON outfit_feedback_reasons(user_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS outfit_shown_history (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            outfit_id TEXT NOT NULL,
+            occasion TEXT NOT NULL,
+            context_mode TEXT NOT NULL DEFAULT 'recommendations',
+            shown_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_shown_history_owner_occ
+            ON outfit_shown_history(user_id, occasion, shown_at DESC);
+
+        CREATE TABLE IF NOT EXISTS catalog_brands (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            domain TEXT NOT NULL UNIQUE,
+            website_url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review', 'approved', 'inactive')),
+            permission_basis TEXT NOT NULL DEFAULT 'unverified_pending_permission',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS catalog_products (
+            id TEXT PRIMARY KEY,
+            brand_id TEXT NOT NULL REFERENCES catalog_brands(id) ON DELETE CASCADE,
+            external_id TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            source_category TEXT NOT NULL,
+            mapped_category TEXT NOT NULL,
+            mapped_subcategory TEXT,
+            color_name TEXT NOT NULL,
+            retailer_classification TEXT NOT NULL DEFAULT 'unknown' CHECK (
+                retailer_classification IN ('menswear', 'womenswear', 'unisex', 'unknown')
+            ),
+            size_guide_url TEXT,
+            image_url TEXT,
+            image_permitted INTEGER NOT NULL DEFAULT 0,
+            is_synthetic_fixture INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'stale')),
+            source_provenance TEXT NOT NULL,
+            verified_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(brand_id, external_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_catalog_products_cat_status
+            ON catalog_products(mapped_category, status);
+
+        CREATE TABLE IF NOT EXISTS catalog_variants (
+            id TEXT PRIMARY KEY,
+            product_id TEXT NOT NULL REFERENCES catalog_products(id) ON DELETE CASCADE,
+            external_variant_id TEXT NOT NULL,
+            size_label TEXT NOT NULL,
+            price_amount REAL,
+            currency TEXT,
+            price_excludes_delivery INTEGER NOT NULL DEFAULT 1,
+            stock_status TEXT NOT NULL DEFAULT 'unknown' CHECK (
+                stock_status IN ('in_stock', 'out_of_stock', 'unknown')
+            ),
+            verified_at TEXT NOT NULL,
+            UNIQUE(product_id, external_variant_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_catalog_variants_product
+            ON catalog_variants(product_id, stock_status);
+
+        CREATE TABLE IF NOT EXISTS weather_cache (
+            cache_key TEXT PRIMARY KEY,
+            city TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            units TEXT NOT NULL,
+            timezone TEXT NOT NULL,
+            condition_id TEXT NOT NULL,
+            temp_c REAL,
+            payload_json TEXT NOT NULL,
+            fetched_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        """
+    )
+    return {"added_columns": added, "created_v2_tables": 6}
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="001_v1_baseline", apply_fn=_migration_001_v1_baseline),
     Migration(
@@ -374,6 +511,11 @@ MIGRATIONS: list[Migration] = [
         version=4,
         name="004_smart_features",
         apply_fn=_migration_004_smart_features,
+    ),
+    Migration(
+        version=5,
+        name="005_studio_v2_next",
+        apply_fn=_migration_005_studio_v2_next,
     ),
 ]
 

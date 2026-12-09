@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption, WeatherConditionMeta } from "../types";
+import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption, SubcategoryMeta, WeatherConditionMeta } from "../types";
 
 interface UploadGarmentModalProps {
   open: boolean;
   ownerName: string;
   categories: CategoryMeta[];
+  subcategories?: SubcategoryMeta[];
   styleTags: string[];
   weatherConditions?: WeatherConditionMeta[];
   suggestedHintCategory?: string | null;
@@ -41,6 +42,7 @@ export function UploadGarmentModal({
   open,
   ownerName,
   categories,
+  subcategories = [],
   styleTags,
   weatherConditions = [],
   suggestedHintCategory,
@@ -59,6 +61,7 @@ export function UploadGarmentModal({
 
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("");
+  const [subcategory, setSubcategory] = useState("");
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedSeasonTags, setSelectedSeasonTags] = useState<string[]>([]);
@@ -101,6 +104,7 @@ export function UploadGarmentModal({
       setError(null);
       setItemName("");
       setCategory("");
+      setSubcategory("");
       setCategoryConfirmed(false);
       setSelectedTags([]);
       setSelectedSeasonTags([]);
@@ -159,6 +163,7 @@ export function UploadGarmentModal({
     setError(null);
     setInspection(null);
     setCategory("");
+    setSubcategory("");
     setCategoryConfirmed(false);
     setActiveSampleId(sampleId ?? null);
     setFile(picked);
@@ -185,6 +190,11 @@ export function UploadGarmentModal({
       if (result.suggested_category) {
         setCategory(result.suggested_category);
         setCategoryConfirmed(false);
+      }
+      if (result.recognition_v2?.suggested_subcategory) {
+        setSubcategory(result.recognition_v2.suggested_subcategory);
+      } else {
+        setSubcategory("");
       }
     } catch (err) {
       if (opSeq !== operationSeqRef.current) return;
@@ -227,6 +237,7 @@ export function UploadGarmentModal({
     setInspection(null);
     setFile(null);
     setCategory("");
+    setSubcategory("");
     setCategoryConfirmed(false);
     setItemName(sample.name);
     setActiveSampleId(sample.id);
@@ -279,8 +290,13 @@ export function UploadGarmentModal({
         file,
         name: itemName.trim(),
         category,
+        subcategory: subcategory || null,
         styleTags: selectedTags,
         seasonTags: selectedSeasonTags,
+        recognitionModelVersion: inspection.recognition_v2?.model_version ?? null,
+        recognitionSuggestedCategory: inspection.recognition_v2?.suggested_category ?? null,
+        recognitionSuggestedSubcategory: inspection.recognition_v2?.suggested_subcategory ?? null,
+        recognitionConfidenceBand: inspection.recognition_v2?.confidence_band ?? null,
       });
       onSaved(saved);
       if (bulkQueue.length > 1 && bulkIndex + 1 < bulkQueue.length) {
@@ -496,11 +512,49 @@ export function UploadGarmentModal({
                         </span>
                       )}
                     </div>
-                    {inspection.suggested_category ? (
+                    {inspection.duplicate_matches && inspection.duplicate_matches.length > 0 && (
+                      <div className="alert-warning" role="status" style={{ marginTop: 8, padding: "8px 10px", fontSize: 12 }}>
+                        <strong>Duplicate photo notice:</strong> Matches existing wardrobe item{" "}
+                        <strong>{inspection.duplicate_matches[0].name}</strong>. You can still save this copy if intentional.
+                      </div>
+                    )}
+                    {inspection.recognition_v2?.multi_garment_warning && (
+                      <div className="alert-warning" role="status" style={{ marginTop: 8, padding: "8px 10px", fontSize: 12 }}>
+                        <strong>Multiple garments possible:</strong> {inspection.recognition_v2.note}
+                      </div>
+                    )}
+                    {inspection.recognition_v2 && inspection.recognition_v2.suggested_category ? (
+                      <div style={{ marginTop: 8, fontSize: 12, color: "var(--green-900)" }}>
+                        <Sparkles size={13} style={{ verticalAlign: "text-bottom" }} />{" "}
+                        <strong>Identity suggestion ({inspection.recognition_v2.confidence_band} band):</strong>{" "}
+                        {inspection.recognition_v2.suggested_subcategory_label ?? inspection.recognition_v2.suggested_category}{" "}
+                        <span style={{ color: "var(--ink-muted)" }}>
+                          ({categories.find((c) => c.id === inspection.recognition_v2?.suggested_category)?.label ?? inspection.recognition_v2.suggested_category} · {inspection.recognition_v2.model_version})
+                        </span>
+                        {inspection.recognition_v2.alternatives.length > 0 && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                            {inspection.recognition_v2.alternatives.map((alt) => (
+                              <button
+                                key={alt.subcategory}
+                                type="button"
+                                className={`tag-toggle ${subcategory === alt.subcategory && category === alt.category ? "selected" : ""}`}
+                                style={{ fontSize: 11, padding: "2px 8px" }}
+                                onClick={() => {
+                                  setCategory(alt.category);
+                                  setSubcategory(alt.subcategory);
+                                  setCategoryConfirmed(true);
+                                }}
+                              >
+                                {alt.subcategory_label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : inspection.suggested_category ? (
                       <div style={{ marginTop: 8, fontSize: 12, color: "var(--green-800)" }}>
                         <Sparkles size={13} style={{ verticalAlign: "text-bottom" }} /> Model suggestion:{" "}
-                        <strong>{inspection.suggested_category}</strong> (
-                        {Math.round((inspection.prediction_confidence ?? 0) * 100)}%) — confirm or override below.
+                        <strong>{inspection.suggested_category}</strong> — confirm or override below.
                       </div>
                     ) : (
                       <div style={{ marginTop: 8, fontSize: 12, color: "var(--ink-muted)" }}>
@@ -541,8 +595,15 @@ export function UploadGarmentModal({
               className="select-input"
               value={category}
               onChange={(e) => {
-                setCategory(e.target.value);
-                setCategoryConfirmed(Boolean(e.target.value));
+                const nextCat = e.target.value;
+                setCategory(nextCat);
+                setCategoryConfirmed(Boolean(nextCat));
+                if (subcategory && subcategories.length > 0) {
+                  const match = subcategories.find((s) => s.id === subcategory);
+                  if (match && match.category !== nextCat) {
+                    setSubcategory("");
+                  }
+                }
               }}
               required
             >
@@ -588,6 +649,29 @@ export function UploadGarmentModal({
               </label>
             )}
           </div>
+
+          {category && subcategories.some((s) => s.category === category) && (
+            <div className="field-group">
+              <label className="field-label" htmlFor="garment-subcategory">
+                Garment type / subcategory (optional — distinguishes hoodie, shirt, T-shirt, etc.)
+              </label>
+              <select
+                id="garment-subcategory"
+                className="select-input"
+                value={subcategory}
+                onChange={(e) => setSubcategory(e.target.value)}
+              >
+                <option value="">Unspecified subcategory</option>
+                {subcategories
+                  .filter((s) => s.category === category)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           <div className="field-group">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

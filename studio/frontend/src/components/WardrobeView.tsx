@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, WeatherConditionMeta } from "../types";
+import type { CategoryMeta, GarmentItem, SubcategoryMeta, WeatherConditionMeta } from "../types";
 
 interface WardrobeViewProps {
   ownerName: string;
   items: GarmentItem[];
   categories: CategoryMeta[];
+  subcategories?: SubcategoryMeta[];
   styleTags: string[];
   weatherConditions?: WeatherConditionMeta[];
   loading: boolean;
@@ -28,6 +29,7 @@ export function WardrobeView({
   ownerName,
   items,
   categories,
+  subcategories = [],
   styleTags,
   weatherConditions = [],
   loading,
@@ -41,16 +43,20 @@ export function WardrobeView({
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedColor, setSelectedColor] = useState<string>("all");
   const [selectedStyle, setSelectedStyle] = useState<string>("all");
+  const [selectedAvailability, setSelectedAvailability] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<"newest" | "oldest" | "name">("newest");
 
   const [editingItem, setEditingItem] = useState<GarmentItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  const [editSubcategory, setEditSubcategory] = useState("");
+  const [editAvailability, setEditAvailability] = useState<"available" | "laundry" | "unavailable">("available");
   const [editTags, setEditTags] = useState<string[]>([]);
   const [editSeasonTags, setEditSeasonTags] = useState<string[]>([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [togglingAvailId, setTogglingAvailId] = useState<string | null>(null);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -68,6 +74,11 @@ export function WardrobeView({
   const categoryLabels = useMemo(
     () => Object.fromEntries(categories.map((c) => [c.id, c.label])),
     [categories]
+  );
+
+  const subcategoryLabels = useMemo(
+    () => Object.fromEntries(subcategories.map((s) => [s.id, s.label])),
+    [subcategories]
   );
 
   const countsByCategory = useMemo(() => {
@@ -103,6 +114,7 @@ export function WardrobeView({
     selectedCategory !== "all" ||
     selectedColor !== "all" ||
     selectedStyle !== "all" ||
+    selectedAvailability !== "all" ||
     searchQuery.trim() !== "" ||
     sortBy !== "newest";
 
@@ -110,6 +122,7 @@ export function WardrobeView({
     setSelectedCategory("all");
     setSelectedColor("all");
     setSelectedStyle("all");
+    setSelectedAvailability("all");
     setSearchQuery("");
     setSortBy("newest");
   };
@@ -120,6 +133,7 @@ export function WardrobeView({
       if (selectedCategory !== "all" && item.category !== selectedCategory) return false;
       if (selectedColor !== "all" && item.dominant_color_name !== selectedColor) return false;
       if (selectedStyle !== "all" && !item.style_tags.includes(selectedStyle)) return false;
+      if (selectedAvailability !== "all" && (item.availability || "available") !== selectedAvailability) return false;
       if (q && !item.name.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -133,15 +147,34 @@ export function WardrobeView({
       sorted.sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id));
     }
     return sorted;
-  }, [items, selectedCategory, selectedColor, selectedStyle, searchQuery, sortBy]);
+  }, [items, selectedCategory, selectedColor, selectedStyle, selectedAvailability, searchQuery, sortBy]);
 
   const startEdit = (item: GarmentItem) => {
     setEditingItem(item);
     setEditName(item.name);
     setEditCategory(item.category);
+    setEditSubcategory(item.subcategory || "");
+    setEditAvailability(item.availability || "available");
     setEditTags(item.style_tags);
     setEditSeasonTags(item.season_tags ?? []);
     setEditError(null);
+  };
+
+  const handleCycleAvailability = async (item: GarmentItem) => {
+    const current = item.availability || "available";
+    const next: "available" | "laundry" | "unavailable" =
+      current === "available" ? "laundry" : current === "laundry" ? "unavailable" : "available";
+    setTogglingAvailId(item.id);
+    setActionError(null);
+    try {
+      await api.updateItem(item.id, { availability: next });
+      const label = next === "available" ? "Available" : next === "laundry" ? "In Laundry" : "Unavailable";
+      onChanged(`Marked "${item.name}" as ${label}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not update availability.");
+    } finally {
+      setTogglingAvailId(null);
+    }
   };
 
   const handleSaveEdit = async (event: React.FormEvent) => {
@@ -157,6 +190,8 @@ export function WardrobeView({
       await api.updateItem(editingItem.id, {
         name: editName.trim(),
         category: editCategory,
+        subcategory: editSubcategory || null,
+        availability: editAvailability,
         style_tags: editTags,
         season_tags: editSeasonTags,
       });
@@ -286,6 +321,18 @@ export function WardrobeView({
 
         <select
           className="select-input"
+          aria-label="Filter by availability"
+          value={selectedAvailability}
+          onChange={(e) => setSelectedAvailability(e.target.value)}
+        >
+          <option value="all">All availability</option>
+          <option value="available">Available</option>
+          <option value="laundry">In Laundry</option>
+          <option value="unavailable">Unavailable</option>
+        </select>
+
+        <select
+          className="select-input"
           aria-label="Sort wardrobe"
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "name")}
@@ -361,11 +408,34 @@ export function WardrobeView({
             <article key={item.id} className="garment-card">
               <div className="garment-thumb-box">
                 <img src={item.photo_url} alt={item.name} className="garment-thumb" loading="lazy" />
-                <span className="garment-cat-pill">{categoryLabels[item.category] ?? item.category}</span>
+                <span className="garment-cat-pill">
+                  {categoryLabels[item.category] ?? item.category}
+                  {item.subcategory ? ` · ${subcategoryLabels[item.subcategory] ?? item.subcategory}` : ""}
+                </span>
               </div>
 
               <div className="garment-body">
-                <h3 className="garment-title">{item.name}</h3>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6 }}>
+                  <h3 className="garment-title" style={{ margin: 0 }}>{item.name}</h3>
+                  <button
+                    type="button"
+                    className={`badge ${
+                      (item.availability || "available") === "available"
+                        ? "badge-wardiq"
+                        : "badge-demo"
+                    }`}
+                    style={{ cursor: "pointer", border: "none", fontSize: 10.5, flexShrink: 0 }}
+                    disabled={togglingAvailId === item.id}
+                    onClick={() => handleCycleAvailability(item)}
+                    title="Click to cycle garment availability (Available / In Laundry / Unavailable). Laundry & Unavailable items are excluded from outfits and trip packing."
+                  >
+                    {(item.availability || "available") === "available"
+                      ? "Available"
+                      : item.availability === "laundry"
+                      ? "In Laundry"
+                      : "Unavailable"}
+                  </button>
+                </div>
 
                 <div className="palette-strip">
                   <span className="swatch-dots" aria-label="Extracted CIE LAB palette">
@@ -497,13 +567,61 @@ export function WardrobeView({
                   id="edit-garment-category"
                   className="select-input"
                   value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
+                  onChange={(e) => {
+                    const nextCat = e.target.value;
+                    setEditCategory(nextCat);
+                    if (editSubcategory) {
+                      const match = subcategories.find((s) => s.id === editSubcategory);
+                      if (match && match.category !== nextCat) setEditSubcategory("");
+                    }
+                  }}
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
                     </option>
                   ))}
+                </select>
+              </div>
+
+              {subcategories.some((s) => s.category === editCategory) && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor="edit-garment-subcategory">
+                    Subcategory (optional)
+                  </label>
+                  <select
+                    id="edit-garment-subcategory"
+                    className="select-input"
+                    value={editSubcategory}
+                    onChange={(e) => setEditSubcategory(e.target.value)}
+                  >
+                    <option value="">Unspecified</option>
+                    {subcategories
+                      .filter((s) => s.category === editCategory)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-garment-availability">
+                  Availability (Laundry / Unavailable items are excluded from outfits &amp; trips)
+                </label>
+                <select
+                  id="edit-garment-availability"
+                  className="select-input"
+                  value={editAvailability}
+                  onChange={(e) =>
+                    setEditAvailability(e.target.value as "available" | "laundry" | "unavailable")
+                  }
+                >
+                  <option value="available">Available</option>
+                  <option value="laundry">In Laundry</option>
+                  <option value="unavailable">Unavailable</option>
                 </select>
               </div>
 

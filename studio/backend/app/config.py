@@ -219,6 +219,86 @@ AVOIDABLE_COLOR_OPTIONS: list[str] = [
     "Purple",
 ]
 
+# Studio v2 feature flags (safe rollback without touching core ML)
+FEATURE_V2_RECOGNITION: bool = _parse_bool(os.environ.get("WARDIQ_STUDIO_V2_RECOGNITION"), True)
+FEATURE_V2_GAP_ANALYSIS: bool = _parse_bool(os.environ.get("WARDIQ_STUDIO_V2_GAP_ANALYSIS"), True)
+FEATURE_V2_CATALOG: bool = _parse_bool(os.environ.get("WARDIQ_STUDIO_V2_CATALOG"), True)
+FEATURE_V2_LIVE_WEATHER: bool = _parse_bool(os.environ.get("WARDIQ_STUDIO_V2_LIVE_WEATHER"), False)
+
+GARMENT_AVAILABILITY_STATES: tuple[str, ...] = ("available", "laundry", "unavailable")
+GARMENT_AVAILABILITY_OPTIONS: list[dict[str, str]] = [
+    {"id": "available", "label": "Available"},
+    {"id": "laundry", "label": "In Laundry"},
+    {"id": "unavailable", "label": "Unavailable"},
+]
+VALID_AVAILABILITY_IDS = set(GARMENT_AVAILABILITY_STATES)
+
+SHOPPING_PREFERENCES: tuple[str, ...] = ("no_preference", "menswear", "womenswear", "mixed")
+SHOPPING_PREFERENCE_OPTIONS: list[dict[str, str]] = [
+    {"id": "no_preference", "label": "No preference"},
+    {"id": "menswear", "label": "Menswear (+ unisex)"},
+    {"id": "womenswear", "label": "Womenswear (+ unisex)"},
+    {"id": "mixed", "label": "Mixed (all)"},
+]
+VALID_SHOPPING_PREFERENCE_IDS = set(SHOPPING_PREFERENCES)
+DISLIKE_REASON_CODES: list[dict[str, str]] = [
+    {"id": "color_clash", "label": "Colors don't work together"},
+    {"id": "wrong_occasion", "label": "Doesn't fit this occasion"},
+    {"id": "dont_like_piece", "label": "Not feeling one of the pieces"},
+    {"id": "too_repetitive", "label": "Too similar to recent outfits"},
+    {"id": "weather_mismatch", "label": "Not right for the weather"},
+    {"id": "other", "label": "Other reason"},
+]
+VALID_DISLIKE_REASON_IDS = {r["id"] for r in DISLIKE_REASON_CODES}
+
+# Subcategory taxonomy mapped cleanly beneath existing WARDIQ core categories
+SUBCATEGORY_OPTIONS: list[dict[str, str]] = [
+    # top
+    {"id": "t_shirt", "label": "T-Shirt", "category": "top"},
+    {"id": "shirt", "label": "Button-Down Shirt", "category": "top"},
+    {"id": "blouse", "label": "Blouse", "category": "top"},
+    {"id": "hoodie", "label": "Hoodie / Sweatshirt", "category": "top"},
+    {"id": "sweater", "label": "Sweater / Knit", "category": "top"},
+    {"id": "polo", "label": "Polo Shirt", "category": "top"},
+    {"id": "tank_top", "label": "Tank / Sleeveless Top", "category": "top"},
+    # bottom
+    {"id": "jeans", "label": "Jeans / Denim", "category": "bottom"},
+    {"id": "trousers", "label": "Trousers / Tailored Pants", "category": "bottom"},
+    {"id": "chinos", "label": "Chinos / Casual Pants", "category": "bottom"},
+    {"id": "sweatpants", "label": "Sweatpants / Joggers", "category": "bottom"},
+    {"id": "shorts", "label": "Shorts", "category": "bottom"},
+    {"id": "skirt", "label": "Skirt", "category": "bottom"},
+    # footwear
+    {"id": "sneakers", "label": "Sneakers", "category": "footwear"},
+    {"id": "loafers", "label": "Loafers / Dress Shoes", "category": "footwear"},
+    {"id": "boots", "label": "Boots", "category": "footwear"},
+    {"id": "heels", "label": "Heels", "category": "footwear"},
+    {"id": "sandals", "label": "Sandals / Slides", "category": "footwear"},
+    # outerwear
+    {"id": "blazer", "label": "Blazer", "category": "outerwear"},
+    {"id": "coat", "label": "Coat / Trench", "category": "outerwear"},
+    {"id": "jacket", "label": "Jacket / Bomber / Denim Jacket", "category": "outerwear"},
+    {"id": "cardigan", "label": "Cardigan / Overshirt", "category": "outerwear"},
+    # one_piece
+    {"id": "dress", "label": "Dress", "category": "one_piece"},
+    {"id": "jumpsuit", "label": "Jumpsuit / Romper", "category": "one_piece"},
+    {"id": "abaya_set", "label": "Abaya / Coordinated Set", "category": "one_piece"},
+    # bag
+    {"id": "tote", "label": "Tote Bag", "category": "bag"},
+    {"id": "crossbody", "label": "Crossbody / Shoulder Bag", "category": "bag"},
+    {"id": "backpack", "label": "Backpack", "category": "bag"},
+    {"id": "clutch", "label": "Clutch / Evening Bag", "category": "bag"},
+    # accessories (non-template core categories)
+    {"id": "hat_cap", "label": "Hat / Cap", "category": "headwear"},
+    {"id": "sunglasses", "label": "Sunglasses / Eyewear", "category": "eyewear"},
+    {"id": "scarf_wrap", "label": "Scarf / Wrap", "category": "scarf"},
+    {"id": "jewellery_piece", "label": "Jewellery / Watch", "category": "jewellery"},
+    {"id": "belt_accessory", "label": "Belt / Other Accessory", "category": "accessory_other"},
+]
+SUBCATEGORY_BY_ID: dict[str, dict[str, str]] = {s["id"]: s for s in SUBCATEGORY_OPTIONS}
+SUBCATEGORY_TO_CATEGORY: dict[str, str] = {s["id"]: s["category"] for s in SUBCATEGORY_OPTIONS}
+VALID_SUBCATEGORY_IDS: set[str] = set(SUBCATEGORY_BY_ID.keys())
+
 # Curated local sample-garment gallery (always routed through normal upload screening & manual category confirmation)
 DEMO_UPLOAD_SAMPLES: list[dict[str, str]] = [
     {
