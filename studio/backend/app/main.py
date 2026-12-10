@@ -72,6 +72,11 @@ from app.image_service import (
     encode_garment_jpeg,
     validate_and_decode_photo,
 )
+from app.ml_extensions.garment_color import (
+    MANUAL_COLOR_PRESETS,
+    build_manual_color_swatch,
+    normalize_crop_box,
+)
 from app.pipeline_adapter import WardiqPipelineAdapter
 from app.schemas import (
     AccountUpdateRequest,
@@ -85,6 +90,7 @@ from app.schemas import (
     CatalogProductImportRequest,
     CatalogProductStatusUpdateRequest,
     ChangePasswordRequest,
+    ColorReanalyzeRequest,
     ControlledOutfitRequest,
     DeleteAccountRequest,
     DemoStartRequest,
@@ -462,6 +468,7 @@ def create_app(
             style_tags=STYLE_TAG_OPTIONS,
             weather_conditions=WEATHER_CONDITIONS,
             avoidable_colors=AVOIDABLE_COLOR_OPTIONS,
+            color_presets=[{"name": name, "hex": hx} for name, hx in MANUAL_COLOR_PRESETS.items()],
             availability_states=GARMENT_AVAILABILITY_OPTIONS,
             shopping_preferences=SHOPPING_PREFERENCE_OPTIONS,
             dislike_reasons=DISLIKE_REASON_CODES,
@@ -992,9 +999,30 @@ def create_app(
             },
         )
 
+    def _parse_crop_box_form(raw_crop: str | None) -> list[float] | None:
+        if not raw_crop or not raw_crop.strip():
+            return None
+        try:
+            parsed = json.loads(raw_crop)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(
+                status_code=400, detail="crop_box must be a JSON array [x, y, w, h]."
+            ) from exc
+        if not isinstance(parsed, list):
+            raise HTTPException(
+                status_code=400, detail="crop_box must be a JSON array [x, y, w, h]."
+            )
+        try:
+            return normalize_crop_box(parsed)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/uploads/inspect", response_model=PhotoInspectionResponse)
     async def inspect_photo(
         file: UploadFile = File(...),
+        selected_region_id: str = Form(default=""),
+        crop_box: str = Form(default=""),
+        category_hint: str = Form(default=""),
         auth: AuthContext = Depends(require_auth),
     ) -> PhotoInspectionResponse:
         raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
@@ -1004,9 +1032,19 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         detection = _enforce_garment_check(validated.image)
+        parsed_crop = _parse_crop_box_form(crop_box)
+        clean_region = selected_region_id.strip() or None
+        clean_hint = category_hint.strip() or None
 
         try:
-            color_info = adapter.extract_color_features(validated.image)
+            color_info = adapter.extract_color_features(
+                validated.image,
+                rgba_image=validated.rgba_image,
+                has_transparency=validated.has_transparency,
+                selected_region_id=clean_region,
+                crop_box=parsed_crop,
+                category_hint=clean_hint,
+            )
             suggestion = adapter.suggest_category(
                 validated.image, item_id=f"inspect_{uuid4().hex[:10]}"
             )
@@ -1036,6 +1074,7 @@ def create_app(
             dominant_color_hex=color_info["dominant_color_hex"],
             color_palette=color_info["color_palette"],
             color_extractor_version=color_info["color_extractor_version"],
+            color_analysis=color_info["color_analysis"],
             garment_check_status=detection.decision,
             garment_confidence=detection.garment_confidence,
             garment_detector_model=detection.model_id,
@@ -1097,6 +1136,10 @@ def create_app(
         recognition_suggested_category: str = Form(default=""),
         recognition_suggested_subcategory: str = Form(default=""),
         recognition_confidence_band: str = Form(default=""),
+        selected_region_id: str = Form(default=""),
+        crop_box: str = Form(default=""),
+        dominant_color_name_override: str = Form(default=""),
+        dominant_color_hex_override: str = Form(default=""),
         auth: AuthContext = Depends(require_auth),
     ) -> GarmentItem:
         clean_name = name.strip()
@@ -1150,13 +1193,48 @@ def create_app(
             validated.image, with_embedding=True
         )
 
+        parsed_crop = _parse_crop_box_form(crop_box)
+        clean_region = selected_region_id.strip() or None
+
         try:
-            color_info = adapter.extract_color_features(validated.image)
+            color_info = adapter.extract_color_features(
+                validated.image,
+                rgba_image=validated.rgba_image,
+                has_transparency=validated.has_transparency,
+                selected_region_id=clean_region,
+                crop_box=parsed_crop,
+                category_hint=clean_category,
+            )
             item_id = f"item_{uuid4().hex[:12]}"
             suggestion = adapter.suggest_category(validated.image, item_id=item_id)
             jpeg_bytes, saved_w, saved_h = encode_garment_jpeg(validated.image)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        dom_name = color_info["dominant_color_name"]
+        dom_hex = color_info["dominant_color_hex"]
+        palette = list(color_info["color_palette"])
+        color_user_corrected = False
+        color_sel_mode = color_info["color_selection_mode"]
+        color_is_multi = bool(color_info["color_is_multicolour"])
+        clean_color_override = dominant_color_name_override.strip()
+        if clean_color_override:
+            ov_name, ov_hex, ov_swatch = build_manual_color_swatch(
+                clean_color_override, dominant_color_hex_override.strip() or None
+            )
+            dom_name = ov_name
+            dom_hex = ov_hex
+            color_user_corrected = True
+            color_sel_mode = "manual_color_override"
+            color_is_multi = ov_name.lower() == "multicolour"
+            if not color_is_multi:
+                # Keep extracted secondary swatches with reduced weight alongside user base swatch
+                rem = [
+                    dict(s, proportion=round(float(s["proportion"]) * 0.35, 4)) for s in palette[:4]
+                ]
+                rem_sum = sum(s["proportion"] for s in rem)
+                ov_swatch["proportion"] = round(max(0.05, 1.0 - rem_sum), 4)
+                palette = [ov_swatch, *rem]
 
         image_sha256 = hashlib.sha256(raw_bytes).hexdigest()
         rec_model = recognition_model_version.strip() or None
@@ -1203,10 +1281,17 @@ def create_app(
                     "storage_key": storage_key,
                     "storage_backend": storage.backend_name,
                     "image_sha256": image_sha256,
-                    "dominant_color_name": color_info["dominant_color_name"],
-                    "dominant_color_hex": color_info["dominant_color_hex"],
-                    "color_palette": color_info["color_palette"],
+                    "dominant_color_name": dom_name,
+                    "dominant_color_hex": dom_hex,
+                    "color_palette": palette,
                     "color_extractor_version": color_info["color_extractor_version"],
+                    "color_region_method": color_info["color_region_method"],
+                    "color_selection_mode": color_sel_mode,
+                    "color_warnings": color_info["color_warnings"],
+                    "color_secondary": color_info["color_secondary"],
+                    "color_is_multicolour": color_is_multi,
+                    "color_user_corrected": color_user_corrected,
+                    "color_crop_box": color_info["color_crop_box"],
                     "category_source": category_source,
                     "predicted_category": suggestion["suggested_category"],
                     "prediction_confidence": suggestion["prediction_confidence"],
@@ -1292,6 +1377,32 @@ def create_app(
                     status_code=400, detail=f"Unsupported season tag(s): {invalid_seasons}"
                 )
 
+        color_kwargs: dict[str, Any] = {}
+        if payload.dominant_color_name is not None:
+            ov_name, ov_hex, ov_swatch = build_manual_color_swatch(
+                payload.dominant_color_name, payload.dominant_color_hex
+            )
+            is_multi = ov_name.lower() == "multicolour"
+            existing_pal = list(existing.get("color_palette") or [])
+            if is_multi:
+                new_palette = existing_pal if existing_pal else [ov_swatch]
+            else:
+                rem = [
+                    dict(s, proportion=round(float(s["proportion"]) * 0.35, 4))
+                    for s in existing_pal[:4]
+                ]
+                rem_sum = sum(s["proportion"] for s in rem)
+                ov_swatch["proportion"] = round(max(0.05, 1.0 - rem_sum), 4)
+                new_palette = [ov_swatch, *rem]
+            color_kwargs = {
+                "dominant_color_name": ov_name,
+                "dominant_color_hex": ov_hex,
+                "color_palette": new_palette,
+                "color_selection_mode": "manual_color_override",
+                "color_is_multicolour": is_multi,
+                "color_user_corrected": True,
+            }
+
         updated = db.update_item(
             auth.user["id"],
             item_id,
@@ -1301,11 +1412,73 @@ def create_app(
             availability=payload.availability,
             style_tags=payload.style_tags,
             season_tags=payload.season_tags,
+            **color_kwargs,
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Garment not found.")
         adapter.invalidate_user_cache(auth.user["id"])
         return GarmentItem(**updated)
+
+    @app.post("/api/wardrobe/items/{item_id}/reanalyze-color")
+    def reanalyze_my_item_color(
+        item_id: str,
+        payload: ColorReanalyzeRequest,
+        auth: AuthContext = Depends(require_auth),
+    ) -> dict[str, Any]:
+        """Explicit, opt-in per-item garment-focused colour re-analysis."""
+        existing = db.get_item_for_user(auth.user["id"], item_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="Garment not found.")
+        try:
+            raw_bytes = storage.read_bytes(existing["storage_key"])
+            validated = validate_and_decode_photo(raw_bytes)
+        except (FileNotFoundError, StorageError, PhotoValidationError) as exc:
+            raise HTTPException(
+                status_code=404, detail="Stored garment photo could not be read for re-analysis."
+            ) from exc
+
+        try:
+            parsed_crop = normalize_crop_box(payload.crop_box)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        try:
+            color_info = adapter.extract_color_features(
+                validated.image,
+                rgba_image=validated.rgba_image,
+                has_transparency=validated.has_transparency,
+                selected_region_id=(payload.selected_region_id or "").strip() or None,
+                crop_box=parsed_crop,
+                category_hint=existing["category"],
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        updated_item: dict[str, Any] | None = None
+        if payload.apply:
+            updated_item = db.update_item(
+                auth.user["id"],
+                item_id,
+                dominant_color_name=color_info["dominant_color_name"],
+                dominant_color_hex=color_info["dominant_color_hex"],
+                color_palette=color_info["color_palette"],
+                color_extractor_version=color_info["color_extractor_version"],
+                color_region_method=color_info["color_region_method"],
+                color_selection_mode=color_info["color_selection_mode"],
+                color_warnings=color_info["color_warnings"],
+                color_secondary=color_info["color_secondary"],
+                color_is_multicolour=color_info["color_is_multicolour"],
+                color_user_corrected=False,
+                color_crop_box=color_info["color_crop_box"],
+            )
+            adapter.invalidate_user_cache(auth.user["id"])
+
+        return {
+            "item_id": item_id,
+            "applied": bool(payload.apply and updated_item is not None),
+            "color_analysis": color_info["color_analysis"],
+            "item": GarmentItem(**updated_item).model_dump() if updated_item else None,
+        }
 
     @app.delete("/api/wardrobe/items/{item_id}")
     def delete_my_wardrobe_item(

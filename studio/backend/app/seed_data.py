@@ -354,7 +354,7 @@ def _load_seed_asset(
     with Image.open(src_path) as raw_img:
         rgb = raw_img.convert("RGB")
         jpeg_bytes, width, height = encode_garment_jpeg(rgb)
-        color_info = adapter.extract_color_features(rgb)
+        color_info = adapter.extract_color_features(rgb, use_ml_segmentation=False)
         clip_embedding, clip_model_version = adapter.extract_clip_embedding(rgb)
     result = (jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version)
     _SEED_ASSET_CACHE[key] = result
@@ -425,6 +425,16 @@ def populate_demo_wardrobe_for_user(
                     "dominant_color_hex": color_info["dominant_color_hex"],
                     "color_palette": color_info["color_palette"],
                     "color_extractor_version": color_info["color_extractor_version"],
+                    "color_region_method": color_info.get(
+                        "color_region_method", "border_foreground_v1"
+                    ),
+                    "color_selection_mode": color_info.get(
+                        "color_selection_mode", "auto_border_foreground"
+                    ),
+                    "color_warnings": color_info.get("color_warnings", []),
+                    "color_secondary": color_info.get("color_secondary", []),
+                    "color_is_multicolour": bool(color_info.get("color_is_multicolour", False)),
+                    "color_crop_box": color_info.get("color_crop_box"),
                     "category_source": "seeded_demo_copy",
                     "predicted_category": None,
                     "prediction_confidence": None,

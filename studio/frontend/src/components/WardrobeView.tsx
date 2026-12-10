@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, SubcategoryMeta, WeatherConditionMeta } from "../types";
+import type { CategoryMeta, ColorPreset, GarmentColorAnalysis, GarmentItem, SubcategoryMeta, WeatherConditionMeta } from "../types";
 
 interface WardrobeViewProps {
   ownerName: string;
@@ -10,6 +10,7 @@ interface WardrobeViewProps {
   subcategories?: SubcategoryMeta[];
   styleTags: string[];
   weatherConditions?: WeatherConditionMeta[];
+  colorPresets?: ColorPreset[];
   loading: boolean;
   error: string | null;
   onOpenUpload: (hintCategory?: string) => void;
@@ -32,6 +33,7 @@ export function WardrobeView({
   subcategories = [],
   styleTags,
   weatherConditions = [],
+  colorPresets = [],
   loading,
   error,
   onOpenUpload,
@@ -54,6 +56,9 @@ export function WardrobeView({
   const [editAvailability, setEditAvailability] = useState<"available" | "laundry" | "unavailable">("available");
   const [editTags, setEditTags] = useState<string[]>([]);
   const [editSeasonTags, setEditSeasonTags] = useState<string[]>([]);
+  const [editColorName, setEditColorName] = useState<string>("");
+  const [reanalyzingColor, setReanalyzingColor] = useState(false);
+  const [reanalyzePreview, setReanalyzePreview] = useState<GarmentColorAnalysis | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [togglingAvailId, setTogglingAvailId] = useState<string | null>(null);
@@ -157,6 +162,8 @@ export function WardrobeView({
     setEditAvailability(item.availability || "available");
     setEditTags(item.style_tags);
     setEditSeasonTags(item.season_tags ?? []);
+    setEditColorName(item.dominant_color_name);
+    setReanalyzePreview(null);
     setEditError(null);
   };
 
@@ -187,6 +194,8 @@ export function WardrobeView({
     setSavingEdit(true);
     setEditError(null);
     try {
+      const colorChanged = editColorName && editColorName !== editingItem.dominant_color_name;
+      const preset = colorPresets.find((p) => p.name === editColorName);
       await api.updateItem(editingItem.id, {
         name: editName.trim(),
         category: editCategory,
@@ -194,6 +203,12 @@ export function WardrobeView({
         availability: editAvailability,
         style_tags: editTags,
         season_tags: editSeasonTags,
+        ...(colorChanged
+          ? {
+              dominant_color_name: editColorName,
+              dominant_color_hex: preset?.hex,
+            }
+          : {}),
       });
       setEditingItem(null);
       onChanged(`Updated "${editName.trim()}" (active filters preserved)`);
@@ -623,6 +638,93 @@ export function WardrobeView({
                   <option value="laundry">In Laundry</option>
                   <option value="unavailable">Unavailable</option>
                 </select>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-garment-color">
+                  Dominant colour (manual correction or explicit re-analysis)
+                </label>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    id="edit-garment-color"
+                    className="select-input"
+                    style={{ flex: 1, minWidth: 180 }}
+                    value={editColorName}
+                    onChange={(e) => setEditColorName(e.target.value)}
+                  >
+                    {!colorPresets.some((p) => p.name === editColorName) && editColorName && (
+                      <option value={editColorName}>{editColorName}</option>
+                    )}
+                    {(colorPresets.length > 0
+                      ? colorPresets
+                      : [
+                          { name: "Black", hex: "#181818" },
+                          { name: "White", hex: "#f8f8f7" },
+                          { name: "Ivory", hex: "#f1ece1" },
+                          { name: "Beige", hex: "#d6c5ad" },
+                          { name: "Navy", hex: "#1e2e4a" },
+                          { name: "Multicolour", hex: "#7c6b8f" },
+                        ]
+                    ).map((preset) => (
+                      <option key={preset.name} value={preset.name}>
+                        {preset.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={reanalyzingColor || savingEdit}
+                    onClick={async () => {
+                      if (!editingItem) return;
+                      setReanalyzingColor(true);
+                      setEditError(null);
+                      try {
+                        const res = await api.reanalyzeItemColor(editingItem.id, { apply: false });
+                        setReanalyzePreview(res.color_analysis);
+                      } catch (err) {
+                        setEditError(err instanceof Error ? err.message : "Could not re-analyze colour.");
+                      } finally {
+                        setReanalyzingColor(false);
+                      }
+                    }}
+                  >
+                    {reanalyzingColor ? "Analyzing…" : "Re-analyze colour"}
+                  </button>
+                </div>
+                {reanalyzePreview && (
+                  <div className="alert-info" role="status" style={{ marginTop: 8, fontSize: 12 }}>
+                    <div>
+                      <strong>Preview:</strong> {reanalyzePreview.dominant_color_name} (method:{" "}
+                      {reanalyzePreview.region_method}).{" "}
+                      {reanalyzePreview.warnings.join(" ")}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ marginTop: 6 }}
+                      disabled={reanalyzingColor || savingEdit}
+                      onClick={async () => {
+                        if (!editingItem) return;
+                        setReanalyzingColor(true);
+                        try {
+                          const applied = await api.reanalyzeItemColor(editingItem.id, { apply: true });
+                          if (applied.item) {
+                            setEditColorName(applied.item.dominant_color_name);
+                            setReanalyzePreview(null);
+                            onChanged(`Applied garment-focused colour (${applied.item.dominant_color_name}) to "${editingItem.name}"`);
+                          }
+                        } catch (err) {
+                          setEditError(err instanceof Error ? err.message : "Could not apply re-analyzed colour.");
+                        } finally {
+                          setReanalyzingColor(false);
+                        }
+                      }}
+                    >
+                      Apply re-analyzed colour
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="field-group">

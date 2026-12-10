@@ -971,6 +971,7 @@ export function App() {
             subcategories={metadata.subcategories}
             styleTags={metadata.style_tags}
             weatherConditions={metadata.weather_conditions}
+            colorPresets={metadata.color_presets}
             loading={workspaceLoading}
             error={workspaceError}
             onOpenUpload={handleOpenUpload}
@@ -1072,6 +1073,7 @@ export function App() {
         subcategories={metadata.subcategories}
         styleTags={metadata.style_tags}
         weatherConditions={metadata.weather_conditions}
+        colorPresets={metadata.color_presets}
         suggestedHintCategory={uploadHintCategory}
         onClose={() => setUploadOpen(false)}
         onSaved={(saved) => handleItemSaved(saved, renderSessionGen)}

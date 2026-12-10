@@ -61,7 +61,17 @@ def compute_wardrobe_fingerprint(items: Sequence[Mapping[str, Any]]) -> str:
             str(it.get("category", "")),
             str(it.get("availability", "available")),
             str(it.get("updated_at", "")),
+            str(it.get("dominant_color_name", "")),
             str(it.get("dominant_color_hex", "")),
+            tuple(
+                (
+                    round(float(sw.get("L", 0.0)), 1),
+                    round(float(sw.get("a", 0.0)), 1),
+                    round(float(sw.get("b", 0.0)), 1),
+                    round(float(sw.get("proportion", 0.0)), 3),
+                )
+                for sw in (it.get("color_palette") or [])[:5]
+            ),
             tuple(sorted(str(t) for t in (it.get("style_tags") or []))),
             tuple(sorted(str(t) for t in (it.get("season_tags") or []))),
             str(it.get("clip_model_version") or ""),

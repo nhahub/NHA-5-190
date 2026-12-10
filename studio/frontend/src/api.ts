@@ -288,9 +288,19 @@ export const api = {
     return new File([blob], sample.filename, { type: blob.type || "image/jpeg" });
   },
 
-  inspectPhoto(file: File): Promise<PhotoInspectionResponse> {
+  inspectPhoto(
+    file: File,
+    options?: {
+      selectedRegionId?: string | null;
+      cropBox?: [number, number, number, number] | null;
+      categoryHint?: string | null;
+    }
+  ): Promise<PhotoInspectionResponse> {
     const form = new FormData();
     form.append("file", file);
+    if (options?.selectedRegionId) form.append("selected_region_id", options.selectedRegionId);
+    if (options?.cropBox) form.append("crop_box", JSON.stringify(options.cropBox));
+    if (options?.categoryHint) form.append("category_hint", options.categoryHint);
     return request<PhotoInspectionResponse>("/api/uploads/inspect", {
       method: "POST",
       body: form,
@@ -309,6 +319,10 @@ export const api = {
     recognitionSuggestedCategory?: string | null;
     recognitionSuggestedSubcategory?: string | null;
     recognitionConfidenceBand?: string | null;
+    selectedRegionId?: string | null;
+    cropBox?: [number, number, number, number] | null;
+    dominantColorNameOverride?: string | null;
+    dominantColorHexOverride?: string | null;
   }): Promise<GarmentItem> {
     const form = new FormData();
     form.append("file", payload.file);
@@ -332,6 +346,18 @@ export const api = {
     if (payload.recognitionConfidenceBand) {
       form.append("recognition_confidence_band", payload.recognitionConfidenceBand);
     }
+    if (payload.selectedRegionId) {
+      form.append("selected_region_id", payload.selectedRegionId);
+    }
+    if (payload.cropBox) {
+      form.append("crop_box", JSON.stringify(payload.cropBox));
+    }
+    if (payload.dominantColorNameOverride) {
+      form.append("dominant_color_name_override", payload.dominantColorNameOverride);
+      if (payload.dominantColorHexOverride) {
+        form.append("dominant_color_hex_override", payload.dominantColorHexOverride);
+      }
+    }
     return request<GarmentItem>("/api/wardrobe/items", {
       method: "POST",
       body: form,
@@ -347,10 +373,32 @@ export const api = {
       availability?: "available" | "laundry" | "unavailable";
       style_tags?: string[];
       season_tags?: string[];
+      dominant_color_name?: string;
+      dominant_color_hex?: string;
     }
   ): Promise<GarmentItem> {
     return request<GarmentItem>(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, {
       method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reanalyzeItemColor(
+    itemId: string,
+    payload: {
+      selected_region_id?: string | null;
+      crop_box?: [number, number, number, number] | null;
+      apply?: boolean;
+    }
+  ): Promise<{
+    item_id: string;
+    applied: boolean;
+    color_analysis: import("./types").GarmentColorAnalysis;
+    item: GarmentItem | null;
+  }> {
+    return request(`/api/wardrobe/items/${encodeURIComponent(itemId)}/reanalyze-color`, {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });

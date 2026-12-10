@@ -49,6 +49,42 @@ export interface AuthSessionResponse {
   session_expires_at: string;
 }
 
+export interface ColorPreset {
+  name: string;
+  hex: string;
+}
+
+export interface DetectedGarmentRegion {
+  id: string;
+  label: string;
+  category_hint: string;
+  bbox_norm: [number, number, number, number];
+  coverage_ratio: number;
+}
+
+export interface GarmentColorAnalysis {
+  dominant_color_name: string;
+  dominant_color_hex: string;
+  base_color_name: string;
+  base_color_hex: string;
+  secondary_colors: { name: string; hex: string; proportion: number }[];
+  is_multicolour: boolean;
+  color_uncertain: boolean;
+  color_palette: ColorSwatch[];
+  color_extractor_version: string;
+  region_method: string;
+  selection_mode: string;
+  applied_bbox_norm: [number, number, number, number] | null;
+  mask_coverage_ratio: number;
+  background_contamination_possible: boolean;
+  multiple_garments_detected: boolean;
+  selected_region_id: string | null;
+  detected_regions: DetectedGarmentRegion[];
+  warnings: string[];
+  segmentation_backend: string;
+  latency_ms: number;
+}
+
 export interface GarmentItem {
   id: string;
   user_id: string;
@@ -64,6 +100,13 @@ export interface GarmentItem {
   dominant_color_hex: string;
   color_palette: ColorSwatch[];
   color_extractor_version: string;
+  color_region_method?: string | null;
+  color_selection_mode?: string | null;
+  color_warnings?: string[];
+  color_secondary?: { name: string; hex: string; proportion: number }[];
+  color_is_multicolour?: boolean;
+  color_user_corrected?: boolean;
+  color_crop_box?: [number, number, number, number] | null;
   category_source: string;
   predicted_category: string | null;
   prediction_confidence: number | null;
@@ -101,6 +144,7 @@ export interface PhotoInspectionResponse {
   dominant_color_hex: string;
   color_palette: ColorSwatch[];
   color_extractor_version: string;
+  color_analysis?: GarmentColorAnalysis | null;
   garment_check_status?: "accepted" | "uncertain" | "rejected";
   garment_confidence?: number | null;
   garment_detector_model?: string | null;
@@ -585,6 +629,7 @@ export interface MetadataResponse {
   dislike_reasons?: SimpleOptionMeta[];
   feature_flags?: Record<string, boolean>;
   avoidable_colors?: string[];
+  color_presets?: ColorPreset[];
   demo_templates: DemoTemplateSummary[];
   upload_limits: {
     max_bytes: number;

@@ -619,6 +619,33 @@ class StudioDatabase:
             "dominant_color_hex": row["dominant_color_hex"],
             "color_palette": json.loads(row["color_palette_json"]),
             "color_extractor_version": row["color_extractor_version"],
+            "color_region_method": (
+                row["color_region_method"] if "color_region_method" in keys else "full_image"
+            ),
+            "color_selection_mode": (
+                row["color_selection_mode"] if "color_selection_mode" in keys else "legacy"
+            ),
+            "color_warnings": (
+                json.loads(row["color_warnings_json"])
+                if "color_warnings_json" in keys and row["color_warnings_json"]
+                else []
+            ),
+            "color_secondary": (
+                json.loads(row["color_secondary_json"])
+                if "color_secondary_json" in keys and row["color_secondary_json"]
+                else []
+            ),
+            "color_is_multicolour": (
+                bool(row["color_is_multicolour"]) if "color_is_multicolour" in keys else False
+            ),
+            "color_user_corrected": (
+                bool(row["color_user_corrected"]) if "color_user_corrected" in keys else False
+            ),
+            "color_crop_box": (
+                json.loads(row["color_crop_box_json"])
+                if "color_crop_box_json" in keys and row["color_crop_box_json"]
+                else None
+            ),
             "category_source": row["category_source"],
             "predicted_category": row["predicted_category"],
             "prediction_confidence": row["prediction_confidence"],
@@ -731,7 +758,10 @@ class StudioDatabase:
                     style_tags_json, season_tags_json,
                     storage_key, storage_backend, image_sha256,
                     dominant_color_name, dominant_color_hex, color_palette_json,
-                    color_extractor_version, category_source, predicted_category,
+                    color_extractor_version, color_region_method, color_selection_mode,
+                    color_warnings_json, color_secondary_json, color_is_multicolour,
+                    color_user_corrected, color_crop_box_json,
+                    category_source, predicted_category,
                     prediction_confidence,
                     recognition_model_version, recognition_suggested_category,
                     recognition_suggested_subcategory, recognition_confidence_band,
@@ -743,7 +773,10 @@ class StudioDatabase:
                     :style_tags_json, :season_tags_json,
                     :storage_key, :storage_backend, :image_sha256,
                     :dominant_color_name, :dominant_color_hex, :color_palette_json,
-                    :color_extractor_version, :category_source, :predicted_category,
+                    :color_extractor_version, :color_region_method, :color_selection_mode,
+                    :color_warnings_json, :color_secondary_json, :color_is_multicolour,
+                    :color_user_corrected, :color_crop_box_json,
+                    :category_source, :predicted_category,
                     :prediction_confidence,
                     :recognition_model_version, :recognition_suggested_category,
                     :recognition_suggested_subcategory, :recognition_confidence_band,
@@ -768,6 +801,17 @@ class StudioDatabase:
                     "dominant_color_hex": item["dominant_color_hex"],
                     "color_palette_json": json.dumps(item["color_palette"]),
                     "color_extractor_version": item["color_extractor_version"],
+                    "color_region_method": item.get("color_region_method", "full_image"),
+                    "color_selection_mode": item.get("color_selection_mode", "auto"),
+                    "color_warnings_json": json.dumps(item.get("color_warnings", [])),
+                    "color_secondary_json": json.dumps(item.get("color_secondary", [])),
+                    "color_is_multicolour": 1 if item.get("color_is_multicolour") else 0,
+                    "color_user_corrected": 1 if item.get("color_user_corrected") else 0,
+                    "color_crop_box_json": (
+                        json.dumps(item["color_crop_box"])
+                        if item.get("color_crop_box") is not None
+                        else None
+                    ),
                     "category_source": item["category_source"],
                     "predicted_category": item.get("predicted_category"),
                     "prediction_confidence": item.get("prediction_confidence"),
@@ -820,6 +864,17 @@ class StudioDatabase:
         availability: str | None = None,
         style_tags: list[str] | None = None,
         season_tags: list[str] | None = None,
+        dominant_color_name: str | None = None,
+        dominant_color_hex: str | None = None,
+        color_palette: list[dict[str, Any]] | None = None,
+        color_extractor_version: str | None = None,
+        color_region_method: str | None = None,
+        color_selection_mode: str | None = None,
+        color_warnings: list[str] | None = None,
+        color_secondary: list[dict[str, Any]] | None = None,
+        color_is_multicolour: bool | None = None,
+        color_user_corrected: bool | None = None,
+        color_crop_box: Any = _UNSET,
     ) -> dict[str, Any] | None:
         existing = self.get_item_for_user(user_id, item_id)
         if existing is None:
@@ -834,6 +889,49 @@ class StudioDatabase:
         new_seasons = (
             sorted(set(season_tags)) if season_tags is not None else existing.get("season_tags", [])
         )
+        new_dom_name = (
+            dominant_color_name.strip()
+            if dominant_color_name is not None
+            else existing["dominant_color_name"]
+        )
+        new_dom_hex = (
+            dominant_color_hex.strip().lower()
+            if dominant_color_hex is not None
+            else existing["dominant_color_hex"]
+        )
+        new_palette = color_palette if color_palette is not None else existing["color_palette"]
+        new_ext_ver = (
+            color_extractor_version
+            if color_extractor_version is not None
+            else existing["color_extractor_version"]
+        )
+        new_reg_method = (
+            color_region_method
+            if color_region_method is not None
+            else existing.get("color_region_method", "full_image")
+        )
+        new_sel_mode = (
+            color_selection_mode
+            if color_selection_mode is not None
+            else existing.get("color_selection_mode", "legacy")
+        )
+        new_warnings = (
+            color_warnings if color_warnings is not None else existing.get("color_warnings", [])
+        )
+        new_secondary = (
+            color_secondary if color_secondary is not None else existing.get("color_secondary", [])
+        )
+        new_multi = (
+            color_is_multicolour
+            if color_is_multicolour is not None
+            else bool(existing.get("color_is_multicolour", False))
+        )
+        new_color_corr = (
+            color_user_corrected
+            if color_user_corrected is not None
+            else bool(existing.get("color_user_corrected", False))
+        )
+        new_crop = existing.get("color_crop_box") if color_crop_box is _UNSET else color_crop_box
         new_source = (
             "manual_edit"
             if (category is not None and category != existing["category"])
@@ -855,6 +953,12 @@ class StudioDatabase:
                 UPDATE user_wardrobe_items
                 SET name = ?, category = ?, subcategory = ?, availability = ?,
                     style_tags_json = ?, season_tags_json = ?,
+                    dominant_color_name = ?, dominant_color_hex = ?,
+                    color_palette_json = ?, color_extractor_version = ?,
+                    color_region_method = ?, color_selection_mode = ?,
+                    color_warnings_json = ?, color_secondary_json = ?,
+                    color_is_multicolour = ?, color_user_corrected = ?,
+                    color_crop_box_json = ?,
                     category_source = ?, recognition_user_corrected = ?, updated_at = ?
                 WHERE user_id = ? AND id = ?
                 """,
@@ -865,6 +969,17 @@ class StudioDatabase:
                     new_avail,
                     json.dumps(new_tags),
                     json.dumps(new_seasons),
+                    new_dom_name,
+                    new_dom_hex,
+                    json.dumps(new_palette),
+                    new_ext_ver,
+                    new_reg_method,
+                    new_sel_mode,
+                    json.dumps(new_warnings),
+                    json.dumps(new_secondary),
+                    1 if new_multi else 0,
+                    1 if new_color_corr else 0,
+                    json.dumps(new_crop) if new_crop is not None else None,
                     new_source,
                     1 if was_corrected else 0,
                     utc_now_iso(),

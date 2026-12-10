@@ -101,6 +101,34 @@ def resolve_m3_lr_model_path(explicit_path: str | None = None) -> Path | None:
     return None
 
 
+# Optional Studio ML Extension: Garment-focused segmentation for colour extraction
+FEATURE_ML_GARMENT_SEGMENTATION = os.environ.get(
+    "WARDIQ_FEATURE_ML_GARMENT_SEGMENTATION", "true"
+).strip().lower() not in {"0", "false", "no", "off"}
+GARMENT_SEG_MODEL_ID = os.environ.get(
+    "WARDIQ_GARMENT_SEG_MODEL_ID", "mattmdjaga/segformer_b2_clothes"
+).strip()
+GARMENT_SEG_ALLOW_DOWNLOAD = os.environ.get(
+    "WARDIQ_GARMENT_SEG_ALLOW_DOWNLOAD", "false"
+).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def resolve_garment_seg_cache_dir() -> Path | None:
+    """Resolve explicit or gitignored local cache directory for garment segmentation weights."""
+    env_raw = os.environ.get("WARDIQ_GARMENT_SEG_MODEL_PATH", "").strip()
+    if env_raw:
+        p = Path(env_raw).expanduser().resolve()
+        if p.exists():
+            return p
+    local_ml_cache = REPO_ROOT / "artifacts" / "studio_v2_ml_cache" / "hub"
+    if local_ml_cache.is_dir():
+        return local_ml_cache
+    local_root = REPO_ROOT / "artifacts" / "studio_v2_ml_cache"
+    if local_root.is_dir():
+        return local_root
+    return None
+
+
 @dataclass(frozen=True)
 class SecuritySettings:
     session_secret: str | None

@@ -511,6 +511,31 @@ def _migration_005_studio_v2_next(conn: sqlite3.Connection) -> dict[str, int]:
     return {"added_columns": added, "created_v2_tables": 6}
 
 
+def _migration_006_garment_color_provenance(conn: sqlite3.Connection) -> dict[str, object]:
+    """Add garment-focused colour extraction provenance and manual-correction columns.
+
+    Existing user wardrobe rows are preserved untouched (never silently reprocessed).
+    """
+    item_cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(user_wardrobe_items)").fetchall()
+    }
+    added: list[str] = []
+    for col, ddl in (
+        ("color_region_method", "TEXT DEFAULT 'full_image'"),
+        ("color_selection_mode", "TEXT DEFAULT 'legacy'"),
+        ("color_warnings_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("color_secondary_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("color_is_multicolour", "INTEGER NOT NULL DEFAULT 0"),
+        ("color_user_corrected", "INTEGER NOT NULL DEFAULT 0"),
+        ("color_crop_box_json", "TEXT"),
+    ):
+        if col not in item_cols:
+            conn.execute(f"ALTER TABLE user_wardrobe_items ADD COLUMN {col} {ddl}")
+            added.append(f"user_wardrobe_items.{col}")
+    return {"added_columns": added}
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="001_v1_baseline", apply_fn=_migration_001_v1_baseline),
     Migration(
@@ -532,6 +557,11 @@ MIGRATIONS: list[Migration] = [
         version=5,
         name="005_studio_v2_next",
         apply_fn=_migration_005_studio_v2_next,
+    ),
+    Migration(
+        version=6,
+        name="006_garment_color_provenance",
+        apply_fn=_migration_006_garment_color_provenance,
     ),
 ]
 

@@ -121,6 +121,13 @@ class GarmentItem(BaseModel):
     dominant_color_hex: str
     color_palette: list[ColorSwatch]
     color_extractor_version: str
+    color_region_method: str | None = "full_image"
+    color_selection_mode: str | None = "legacy"
+    color_warnings: list[str] = Field(default_factory=list)
+    color_secondary: list[dict[str, Any]] = Field(default_factory=list)
+    color_is_multicolour: bool = False
+    color_user_corrected: bool = False
+    color_crop_box: list[float] | None = None
     category_source: str
     predicted_category: str | None = None
     prediction_confidence: float | None = None
@@ -142,6 +149,14 @@ class GarmentUpdateRequest(BaseModel):
     availability: Literal["available", "laundry", "unavailable"] | None = None
     style_tags: list[str] | None = None
     season_tags: list[str] | None = None
+    dominant_color_name: str | None = Field(default=None, min_length=1, max_length=40)
+    dominant_color_hex: str | None = Field(default=None, min_length=7, max_length=7)
+
+
+class ColorReanalyzeRequest(BaseModel):
+    selected_region_id: str | None = Field(default=None, max_length=64)
+    crop_box: list[float] | None = None
+    apply: bool = False
 
 
 class SampleGarmentOption(BaseModel):
@@ -165,6 +180,7 @@ class PhotoInspectionResponse(BaseModel):
     dominant_color_hex: str
     color_palette: list[ColorSwatch]
     color_extractor_version: str
+    color_analysis: dict[str, Any] | None = None
     garment_check_status: Literal["accepted", "uncertain", "rejected"] = "accepted"
     garment_confidence: float | None = None
     garment_detector_model: str | None = None
@@ -514,6 +530,7 @@ class MetadataResponse(BaseModel):
     style_tags: list[str]
     weather_conditions: list[dict[str, str]] = Field(default_factory=list)
     avoidable_colors: list[str] = Field(default_factory=list)
+    color_presets: list[dict[str, str]] = Field(default_factory=list)
     availability_states: list[dict[str, str]] = Field(default_factory=list)
     shopping_preferences: list[dict[str, str]] = Field(default_factory=list)
     dislike_reasons: list[dict[str, str]] = Field(default_factory=list)

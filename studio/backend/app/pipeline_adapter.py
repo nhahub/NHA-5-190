@@ -36,7 +36,6 @@ from pathlib import Path
 from typing import Any
 
 import joblib
-import numpy as np
 from PIL import Image
 
 # Real WARDIQ modules from the team repository
@@ -57,7 +56,7 @@ from app.garment_detector import (
     GarmentDetectionResult,
     get_garment_detector,
 )
-from app.image_service import name_lab_color, pick_primary_garment_swatch, rgb_to_hex
+from app.image_service import pick_primary_garment_swatch
 from app.schemas import (
     CapabilityStatusItem,
     GarmentItem,
@@ -79,7 +78,7 @@ from app.v2_candidate_coverage import (
     compute_wardrobe_fingerprint,
     explain_item_outfit_ineligibility,
 )
-from wardiq.clothing.color_extraction import ColorConfig, extract_palette, lab_to_rgb
+from wardiq.clothing.color_extraction import ColorConfig
 from wardiq.compatibility.candidate_generator import (
     CandidateItem,
     generate_candidates,
@@ -329,33 +328,42 @@ class WardiqPipelineAdapter:
             return None, None
         return embedding, PINNED_CLIP_VERSION_TAG
 
-    def extract_color_features(self, image: Image.Image) -> dict[str, Any]:
-        """Run real `wardiq.clothing.color_extraction.extract_palette` on a garment photo."""
-        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
-        raw = extract_palette(rgb, config=self.color_config, region_method="full_image")
-        if raw.get("status") != "ok" or not raw.get("palette"):
-            raise ValueError(f"WARDIQ color extraction failed: {raw.get('failure_reason')}")
+    def extract_color_features(
+        self,
+        image: Image.Image,
+        *,
+        rgba_image: Image.Image | None = None,
+        has_transparency: bool = False,
+        selected_region_id: str | None = None,
+        crop_box: list[float] | None = None,
+        category_hint: str | None = None,
+        use_ml_segmentation: bool | None = None,
+    ) -> dict[str, Any]:
+        """Run garment-focused colour extraction delegating LAB clustering to frozen core."""
+        from app.ml_extensions.garment_color import extract_garment_focused_color
 
-        swatches: list[dict[str, Any]] = []
-        for entry in raw["palette"]:
-            lab_arr = np.array([entry["L"], entry["a"], entry["b"]], dtype=np.float64)
-            rgb_vals = lab_to_rgb(lab_arr)
-            swatches.append(
-                {
-                    "L": round(float(entry["L"]), 2),
-                    "a": round(float(entry["a"]), 2),
-                    "b": round(float(entry["b"]), 2),
-                    "proportion": round(float(entry["proportion"]), 4),
-                    "hex": rgb_to_hex(rgb_vals),
-                    "name": name_lab_color(float(entry["L"]), float(entry["a"]), float(entry["b"])),
-                }
-            )
-        primary = pick_primary_garment_swatch(swatches)
+        source = rgba_image if rgba_image is not None else image.convert("RGBA")
+        analysis = extract_garment_focused_color(
+            source,
+            color_config=self.color_config,
+            has_transparency=has_transparency,
+            selected_region_id=selected_region_id,
+            crop_box=crop_box,
+            category_hint=category_hint,
+            use_ml_segmentation=use_ml_segmentation,
+        )
         return {
-            "color_palette": swatches,
-            "dominant_color_name": primary["name"],
-            "dominant_color_hex": primary["hex"],
-            "color_extractor_version": str(raw["extractor_version"]),
+            "color_palette": analysis.color_palette,
+            "dominant_color_name": analysis.dominant_color_name,
+            "dominant_color_hex": analysis.dominant_color_hex,
+            "color_extractor_version": analysis.color_extractor_version,
+            "color_region_method": analysis.region_method,
+            "color_selection_mode": analysis.selection_mode,
+            "color_warnings": analysis.warnings,
+            "color_secondary": analysis.secondary_colors,
+            "color_is_multicolour": analysis.is_multicolour,
+            "color_crop_box": analysis.applied_bbox_norm,
+            "color_analysis": analysis.to_dict(),
         }
 
     def suggest_upload_metadata(
@@ -1963,16 +1971,19 @@ class WardiqPipelineAdapter:
             CapabilityStatusItem(
                 id="m2_color",
                 milestone="M2",
-                name="CIE LAB Color Extraction",
+                name="Garment-Focused CIE LAB Color Extraction",
                 status="connected_wardiq",
-                status_label="Rule-based / deterministic",
+                status_label="Rule-based + Studio localization",
                 mode_tag="rule_based",
                 module_or_provider=(
-                    "wardiq.clothing.color_extraction.extract_palette (wardiq.color.v1)"
+                    "wardiq.clothing.color_extraction.extract_palette + "
+                    "studio.ml_extensions.garment_color"
                 ),
                 detail=(
-                    "Extracts deterministic 5-color CIE LAB D65/2° palettes using WARDIQ "
-                    "default ColorConfig on every garment photo."
+                    "Isolates the target garment via optional CPU SegFormer garment parsing "
+                    "(mattmdjaga/segformer_b2_clothes, non-commercial research weights, local "
+                    "cache fallback to border_foreground_v1) or user region/crop before running "
+                    "untouched WARDIQ CIE LAB D65/2° extraction."
                 ),
             ),
             CapabilityStatusItem(
