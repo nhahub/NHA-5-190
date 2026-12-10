@@ -1337,6 +1337,13 @@ def match_catalog_products_to_gap(
                 filtered_reasons.append(f"{prod['title']}: marked out of stock at last check")
                 continue
 
+            if desired_size:
+                filtered_reasons.append(
+                    f"{prod['title']}: size '{desired_size}' availability is not verified in "
+                    "link-only mode (sizes are confirmed on the brand's website)"
+                )
+                continue
+
             prod_price = prod.get("price_amount")
             prod_currency = prod.get("currency")
             if max_budget is not None:

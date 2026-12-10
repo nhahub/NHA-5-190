@@ -378,6 +378,18 @@ def test_link_only_matching_honesty_filters_and_deduplication(tmp_path: Path) ->
     )
     assert "Linen Trench Coat" not in [m["title"] for m in res_w_budget["matches"]]
 
+    # 3b. User requiring an explicit size_top="L" must NOT get link-only listings without verified
+    #     per-size inventory (sizes are confirmed on the brand's website).
+    res_size = match_catalog_products_to_gap(
+        db,
+        user={"shopping_preference": "menswear", "max_budget_egp": 2000, "size_top": "L"},
+        items=[],
+        gap_analysis=outerwear_gap,
+        include_synthetic_fixtures=True,
+        limit=5,
+    )
+    assert res_size["matches"] == []
+
     # 4. Honest no-match when wardrobe gap is footwear (no verified links for footwear)
     footwear_gap = {
         "outcome": "useful_addition_identified",

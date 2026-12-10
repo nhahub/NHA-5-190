@@ -16,7 +16,7 @@ from app.config import SEED_ASSETS_DIR, SecuritySettings
 from app.db import StudioDatabase
 from app.garment_detector import REJECTED_MESSAGE, UNCERTAIN_MESSAGE, GarmentDetectionResult
 from app.main import create_app
-from app.migrations import get_schema_version, run_migrations
+from app.migrations import LATEST_SCHEMA_VERSION, get_schema_version, run_migrations
 from app.security import hash_password
 from app.seed_data import cleanup_expired_demo_sessions
 from fastapi.testclient import TestClient
@@ -712,8 +712,8 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
     conn.close()
 
     applied = run_migrations(legacy_db)
-    assert len(applied) == 5
-    assert get_schema_version(legacy_db) == 5
+    assert len(applied) == LATEST_SCHEMA_VERSION
+    assert get_schema_version(legacy_db) == LATEST_SCHEMA_VERSION
     assert run_migrations(legacy_db) == []
 
     db = StudioDatabase(db_path=legacy_db, auto_migrate=False)
@@ -792,7 +792,7 @@ def test_wardiq_ml_pipeline_context_null_rerank_and_wus(app_factory) -> None:
         status_res = client.get("/api/status")
         assert status_res.status_code == 200
         status_json = status_res.json()
-        assert status_json["schema_version"] == 5
+        assert status_json["schema_version"] == LATEST_SCHEMA_VERSION
         cap_ids = {c["id"]: c["status"] for c in status_json["capabilities"]}
         assert cap_ids["m4_context"] == "connected_wardiq"
         assert cap_ids["m4_rerank"] == "connected_wardiq"
@@ -1355,14 +1355,33 @@ def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -
             == 404
         )
 
-        # Pillar 3: Trip / Packing Capsule Planner
-        trip_res = demo_client.post(
+        # Pillar 3: Trip / Packing Capsule Planner (Layla has 3 dresses & 0 bottoms, so 4 days
+        # without laundry honestly returns 3/4 incomplete; enabling mid-trip laundry covers 4/4)
+        trip_no_laundry = demo_client.post(
             "/api/planner/trip",
             json={"days": 4, "occasions": ["evening", "smart_casual"], "weather": "cool"},
             headers=_csrf_headers(demo_csrf),
         )
+        assert trip_no_laundry.status_code == 200, trip_no_laundry.text
+        t_nl = trip_no_laundry.json()
+        assert t_nl["status"] == "incomplete"
+        assert t_nl["total_outfits_planned"] == 3
+        assert t_nl["uncovered_days"] == [4]
+
+        trip_res = demo_client.post(
+            "/api/planner/trip",
+            json={
+                "days": 4,
+                "occasions": ["evening", "smart_casual"],
+                "weather": "cool",
+                "laundry_available": True,
+                "laundry_after_day": 2,
+            },
+            headers=_csrf_headers(demo_csrf),
+        )
         assert trip_res.status_code == 200, trip_res.text
         trip = trip_res.json()
+        assert trip["status"] == "complete"
         assert trip["total_outfits_planned"] == 4
         assert trip["total_packing_items"] >= 2
         assert trip["reuse_ratio"] >= 1.0
@@ -1439,7 +1458,7 @@ def test_schema_three_upgrade_preserves_existing_login_and_preferences(app_facto
         conn.execute("DELETE FROM schema_migrations WHERE version >= 4")
     assert get_schema_version(db_path) == 3
     upgraded = build()
-    assert get_schema_version(db_path) == 5
+    assert get_schema_version(db_path) == LATEST_SCHEMA_VERSION
     after = StudioDatabase(db_path=db_path).get_user_by_id(user_id)
     assert after["password_hash"] == before["password_hash"]
     assert after["style_preferences"] == ["minimalist"]

@@ -1304,15 +1304,15 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     await sampleBBtn.click();
     await expect(dlg.getByText(/Photo verified/i)).toBeVisible();
     await expect(dlg.getByLabel("Item name")).toHaveValue("Tailored Wide-Leg Trousers");
-    await expect(dlg.getByText("Obsidian")).toBeVisible();
+    await expect(dlg.locator("strong", { hasText: "Obsidian" })).toBeVisible();
     await expect(sampleBBtn).toHaveAttribute("aria-pressed", "true");
 
     // Release delayed Sample A -> MUST NOT overwrite Sample B or inspect Sample A
     releaseSampleA();
     await page.waitForTimeout(150);
     await expect(dlg.getByLabel("Item name")).toHaveValue("Tailored Wide-Leg Trousers");
-    await expect(dlg.getByText("Obsidian")).toBeVisible();
-    await expect(dlg.getByText("Camel", { exact: true })).toHaveCount(0);
+    await expect(dlg.locator("strong", { hasText: "Obsidian" })).toBeVisible();
+    await expect(dlg.locator("strong", { hasText: "Camel" })).toHaveCount(0);
     await expect(sampleBBtn).toHaveAttribute("aria-pressed", "true");
     expect(inspectedFilenames).toEqual(["tailored_wide_trousers.jpg"]);
 
@@ -1431,13 +1431,13 @@ test.describe("Deterministic UI tests (mocked APIs, no model assets required)", 
     });
     await expect(dlg.getByText(/Photo verified/i)).toBeVisible();
     await expect(dlg.getByLabel("Item name")).toHaveValue("Local Silk Shirt");
-    await expect(dlg.getByText("Ivory")).toBeVisible();
+    await expect(dlg.locator("strong", { hasText: "Ivory" })).toBeVisible();
 
     // Release delayed Sample A -> local file MUST stay selected
     releaseSampleA();
     await page.waitForTimeout(150);
     await expect(dlg.getByLabel("Item name")).toHaveValue("Local Silk Shirt");
-    await expect(dlg.getByText("Ivory")).toBeVisible();
+    await expect(dlg.locator("strong", { hasText: "Ivory" })).toBeVisible();
     await expect(dlg.getByRole("button", { name: /Camel Tailored Wool Coat/i })).toHaveAttribute("aria-pressed", "false");
     expect(inspectCalls).toBe(1);
 
@@ -2262,7 +2262,7 @@ test("Studio v2 controlled outfit lock, replace, undo, reliable additions, and s
   await page.getByRole("button", { name: /Explore Additions/i }).click();
   await expect(page.getByText("Consider adding Outerwear")).toBeVisible();
   await expect(page.getByText(/Core pool capped at 250/i)).toBeVisible();
-  await expect(page.getByText(/pending_review/i)).toBeVisible();
+  await expect(page.getByText(/pending_review/i).first()).toBeVisible();
 
   // Check optional EGP budget & size fields in Settings
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -2669,5 +2669,470 @@ test("Weather race regression: delayed old-weather controlled and replace respon
   await page.waitForTimeout(150);
   await expect(page.getByText("Fresh Cool Overshirt", { exact: true })).toBeVisible();
   await expect(page.getByText("STALE WARM TEE SHOULD NOT APPEAR")).toHaveCount(0);
+});
+
+test("garment-focused color region selection, manual crop disclosure, and color override propagate cleanly", async ({
+  page,
+}) => {
+  await setupSignedInMocks(page);
+
+  const inspectBodies: string[] = [];
+  let saveBodyText = "";
+
+  await page.route("**/api/uploads/inspect", async (route) => {
+    const raw = route.request().postData() || "";
+    inspectBodies.push(raw);
+    const isPants = raw.includes("seg_pants");
+    const isManualCrop = raw.includes("crop_box");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        width: 800,
+        height: 1000,
+        size_bytes: 12000,
+        format: "JPEG",
+        dominant_color_name: isPants ? "Navy" : "Black",
+        dominant_color_hex: isPants ? "#1d3557" : "#1c1c1e",
+        color_palette: [
+          {
+            L: isPants ? 22 : 12,
+            a: 0,
+            b: isPants ? -18 : 0,
+            proportion: 0.78,
+            hex: isPants ? "#1d3557" : "#1c1c1e",
+            name: isPants ? "Navy" : "Black",
+          },
+          {
+            L: 85,
+            a: 0,
+            b: 2,
+            proportion: 0.22,
+            hex: "#dcdad5",
+            name: "Ivory",
+          },
+        ],
+        color_extractor_version: "studio.garment_color.v2+wardiq.color.v1",
+        color_analysis: {
+          extractor_version: "studio.garment_color.v2+wardiq.color.v1",
+          region_method: isManualCrop ? "manual_crop_v1" : "segformer_b2_clothes_v1",
+          selection_mode: isManualCrop
+            ? "manual_crop"
+            : isPants
+              ? "user_selected_region"
+              : "auto",
+          active_region_id: isManualCrop ? "manual_crop" : isPants ? "seg_pants" : "seg_upper_clothes",
+          active_bbox_norm: isManualCrop ? [0.2, 0.2, 0.6, 0.6] : [0.22, 0.14, 0.56, 0.45],
+          coverage_ratio: 0.31,
+          is_multicolour: false,
+          uncertain: false,
+          secondary_colors: [
+            { L: 85, a: 0, b: 2, proportion: 0.22, hex: "#dcdad5", name: "Ivory" },
+          ],
+          warnings: isManualCrop
+            ? ["Rectangular crops can still include background in corners."]
+            : [],
+          detected_regions: [
+            {
+              id: "seg_upper_clothes",
+              label: "Upper garment (Top / Outerwear)",
+              category_hint: "top",
+              bbox_norm: [0.22, 0.14, 0.56, 0.45],
+              area_ratio: 0.31,
+            },
+            {
+              id: "seg_pants",
+              label: "Trousers / Pants",
+              category_hint: "bottom",
+              bbox_norm: [0.25, 0.55, 0.5, 0.4],
+              area_ratio: 0.24,
+            },
+          ],
+        },
+        garment_decision: "accept",
+        garment_confidence: 0.94,
+        garment_message: "Clothing item detected.",
+        garment_detector_version: "clip_garment_screen_v1",
+        suggested_category: isPants ? "bottom" : "top",
+        category_prediction_available: false,
+        category_prediction_note: "Manual confirmation required.",
+      }),
+    });
+  });
+
+  await page.route("**/api/wardrobe/items", async (route) => {
+    if (route.request().method() === "POST") {
+      saveBodyText = route.request().postData() || "";
+      await route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: "item_color_saved",
+          user_id: MOCK_USER.id,
+          name: "Black Printed Hoodie",
+          category: "top",
+          subcategory: "hoodie",
+          availability: "available",
+          style_tags: [],
+          season_tags: [],
+          dominant_color_name: "Ivory",
+          dominant_color_hex: "#f1ece1",
+          color_palette: [],
+          color_extractor_version: "studio.color_manual.v1",
+          color_region_method: "manual_crop_v1",
+          color_selection_mode: "manual_color_override",
+          color_user_corrected: true,
+          category_source: "user_confirmed",
+          photo_url: "/api/photos/item_color_saved",
+          width: 800,
+          height: 1000,
+          created_at: "2026-12-10T10:00:00+00:00",
+        }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /Upload photo/i }).click();
+  const dlg = page.getByRole("dialog");
+
+  // Upload a tiny valid PNG buffer via file input
+  const tinyPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64"
+  );
+  await dlg.locator('input[type="file"]').setInputFiles({
+    name: "hoodie.png",
+    mimeType: "image/png",
+    buffer: tinyPng,
+  });
+
+  await expect(dlg.getByText(/Multiple garments detected/i)).toBeVisible();
+  await expect(dlg.getByText(/Region: segformer_b2_clothes_v1/i)).toBeVisible();
+
+  // Switch detected garment region -> Trousers / Pants
+  await dlg.getByRole("button", { name: "Trousers / Pants" }).click();
+  await expect(dlg.locator("strong", { hasText: "Navy" })).toBeVisible();
+  expect(inspectBodies.some((b) => b.includes("seg_pants"))).toBe(true);
+
+  // Open manual crop -> verify explicit background-contamination disclosure
+  await dlg.getByRole("button", { name: "Adjust colour region" }).click();
+  await expect(dlg.getByText(/rectangular crop can still include background/i)).toBeVisible();
+
+  // Apply manual colour override -> Ivory
+  await dlg.getByLabel("Correct colour manually").selectOption("Ivory");
+  await expect(dlg.getByText(/Ivory \(manual override\)/i)).toBeVisible();
+
+  // Confirm category and save
+  await dlg.getByLabel("Item name").fill("Black Printed Hoodie");
+  await dlg.locator("#garment-category").selectOption("top");
+  await dlg.getByRole("button", { name: "Save to wardrobe" }).click();
+  await expect(dlg).toBeHidden();
+  expect(saveBodyText).toContain("Ivory");
+});
+
+test("realistic 5-day trip planner handles incomplete warnings, relaxation buttons, and delayed stale responses", async ({
+  page,
+}) => {
+  await setupSignedInMocks(page);
+
+  let releaseStaleTrip!: () => void;
+  const staleTripGate = new Promise<void>((res) => {
+    releaseStaleTrip = res;
+  });
+  let staleTripStartedResolve!: () => void;
+  const staleTripStarted = new Promise<void>((res) => {
+    staleTripStartedResolve = res;
+  });
+
+  const tripPayloads: Array<Record<string, unknown>> = [];
+
+  await page.route("**/api/planner/trip", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    tripPayloads.push(body);
+
+    if (body.days === 5 && body.packing_mode === "balanced" && body.laundry_available === false) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "incomplete",
+          days: 5,
+          weather: null,
+          packing_mode: "balanced",
+          laundry_available: false,
+          laundry_after_day: null,
+          allow_top_reuse: false,
+          planning_assumptions: ["Planning assumptions (not hygiene rules): tops 1 wear per cycle."],
+          plan_signature: "sig_incomplete",
+          plan_seed: 0,
+          total_packing_items: 4,
+          total_outfits_planned: 2,
+          reuse_ratio: 0.5,
+          daily_plan: [],
+          packing_items: [],
+          garment_usage: [],
+          coverage_note: "Covered 2 of 5 days cleanly; 3 days need more tops or mid-trip laundry.",
+          missing_note: "Only 2 tops available for 5 days without laundry.",
+          relaxation_options: [
+            {
+              action: "enable_laundry",
+              label: "Enable mid-trip laundry",
+              description: "Allow clean top reuse after Day 2.",
+            },
+          ],
+        }),
+      });
+      return;
+    }
+
+    if (body.days === 5 && body.laundry_available === true && body.packing_mode === "balanced") {
+      staleTripStartedResolve();
+      await staleTripGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "complete",
+          days: 5,
+          weather: null,
+          packing_mode: "balanced",
+          laundry_available: true,
+          laundry_after_day: 2,
+          allow_top_reuse: false,
+          planning_assumptions: ["STALE 5-DAY PLAN SHOULD NOT OVERWRITE 3-DAY LIGHT"],
+          plan_signature: "sig_stale_5d",
+          plan_seed: 0,
+          total_packing_items: 6,
+          total_outfits_planned: 5,
+          reuse_ratio: 0.8,
+          daily_plan: [],
+          packing_items: [],
+          garment_usage: [],
+          coverage_note: "STALE 5-DAY SUMMARY",
+          missing_note: null,
+          relaxation_options: [],
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "complete",
+        days: 3,
+        weather: null,
+        packing_mode: "light",
+        laundry_available: true,
+        laundry_after_day: 1,
+        allow_top_reuse: false,
+        planning_assumptions: ["Fresh 3-day Light packing assumptions active."],
+        plan_signature: "sig_fresh_3d",
+        plan_seed: 0,
+        total_packing_items: 5,
+        total_outfits_planned: 3,
+        reuse_ratio: 0.6,
+        daily_plan: [],
+        packing_items: [
+          {
+            id: "i1",
+            user_id: MOCK_USER.id,
+            name: "Navy Oxford Shirt",
+            category: "top",
+            dominant_color_name: "Navy",
+            dominant_color_hex: "#1d3557",
+            color_palette: [],
+            photo_url:
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            style_tags: [],
+            season_tags: [],
+            category_source: "user_confirmed",
+            width: 100,
+            height: 100,
+            created_at: "2026-12-10T10:00:00+00:00",
+          },
+        ],
+        garment_usage: [
+          {
+            item_id: "i1",
+            name: "Navy Oxford Shirt",
+            category: "top",
+            color_name: "Navy",
+            days_worn: [1],
+            wear_count: 1,
+            max_allowed_per_cycle: 1,
+            reused_after_laundry: false,
+          },
+        ],
+        coverage_note: "Fresh 3-day Light plan ready.",
+        missing_note: null,
+        relaxation_options: [],
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan Trip", exact: true }).click();
+  await page.getByRole("button", { name: "5 days", exact: true }).click();
+  await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+
+  await expect(page.getByText(/Only 2 tops available for 5 days without laundry/i)).toBeVisible();
+  // Click the explicit relaxation button -> fires laundry_available=true request (hangs)
+  await page.getByRole("button", { name: /Enable mid-trip laundry/i }).click();
+  await staleTripStarted;
+
+  // Immediately switch to 3 days + Light packing and generate fresh plan
+  await page.getByRole("button", { name: "3 days", exact: true }).click();
+  await page.getByRole("button", { name: "Light packing", exact: true }).click();
+  await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+  await expect(page.getByText("Fresh 3-day Light plan ready.")).toBeVisible();
+  await expect(page.getByText(/Navy Oxford Shirt/i)).toBeVisible();
+
+  // Release delayed 5-day response -> MUST NOT overwrite fresh 3-day plan
+  const staleWait = page.waitForResponse((r) => r.url().endsWith("/api/planner/trip"));
+  releaseStaleTrip();
+  await staleWait;
+  await page.waitForTimeout(150);
+  await expect(page.getByText("Fresh 3-day Light plan ready.")).toBeVisible();
+  await expect(page.getByText("STALE 5-DAY SUMMARY")).toHaveCount(0);
+  expect(tripPayloads.some((p) => p.laundry_available === true)).toBe(true);
+});
+
+test("text-only Egyptian local-brand catalog renders verified links with zero product images or external image fetches", async ({
+  page,
+}) => {
+  await setupSignedInMocks(page);
+
+  const externalRequests: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes("norieg.com")) {
+      externalRequests.push(req.url());
+    }
+  });
+
+  await page.route("**/api/gaps/v2**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        analysis_version: "studio.gap.v2",
+        outcome: "useful_addition_identified",
+        headline: "Add Outerwear to unlock new combinations",
+        summary: "Your wardrobe currently has 0 Outerwear pieces.",
+        exact_structural_baseline: 24,
+        evaluated_pool_cap: 250,
+        is_core_pool_truncated: false,
+        coverage_disclosure: "Exact structural baseline computed from frozen 6 templates.",
+        available_item_count: 10,
+        unavailable_item_count: 0,
+        primary_need: {
+          category: "outerwear",
+          label: "Outerwear",
+          existing_count: 0,
+          exact_structural_gain: 24,
+          projected_structural_combinations: 48,
+          redundancy_penalty: 0,
+          utility_score: 0.9,
+          recommended_colors: ["Black", "Navy"],
+          reason: "Missing Outerwear category.",
+        },
+        secondary_needs: [],
+        is_synthetic_only: false,
+      }),
+    });
+  });
+
+  await page.route("**/api/catalog/matches**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "matched",
+        message:
+          "Found 1 verified text-only Egyptian local-brand link(s) for your Outerwear need. Full brand feeds and product photos remain pending_review.",
+        target_category: "outerwear",
+        matches: [
+          {
+            product_id: "cprod_nori_black_zip_jacket",
+            brand_name: "NORI",
+            brand_domain: "norieg.com",
+            title: "Black Zip-Up Jacket",
+            source_url: "https://norieg.com/products/black-zip-up-jacket",
+            mapped_category: "outerwear",
+            mapped_subcategory: "jacket",
+            color_name: "Black",
+            retailer_classification: "unknown",
+            size_guide_url: null,
+            image_url: null,
+            record_mode: "link_only",
+            review_status: "verified",
+            checked_on: "2026-12-10",
+            website_confirmation_notice:
+              "Price, sizes and availability are confirmed on the brand's website.",
+            category_structural_gain: 24,
+            evaluation_mode: "link_only_category_and_attribute_match",
+            evaluation_note:
+              "Text-only direct link matched by verified category and colour attributes only; no product photo analysis or visual compatibility scoring was run.",
+            is_synthetic_fixture: false,
+            verified_at: "2026-12-10T14:19:00+00:00",
+            source_provenance: "verified_link_only_2026_12_10",
+            matched_variant: {
+              size_label: "Check brand website",
+              price_amount: 995,
+              currency: "EGP",
+              price_excludes_delivery: true,
+              stock_status: "confirm_on_website",
+              verified_at: "2026-12-10T14:19:00+00:00",
+            },
+            supporting_owned_pieces: [],
+            match_score: 0.95,
+            why_this_addition:
+              "Your wardrobe has no Outerwear. This verified listing is a Black jacket.",
+          },
+        ],
+        filtered_count: 0,
+        catalog_stats: {
+          approved_brands: 0,
+          pending_review_brands: 6,
+          inactive_brands: 5,
+          approved_link_only_brands: 1,
+          active_real_products: 3,
+          active_link_only_products: 3,
+        },
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: /Explore Additions/i }).click();
+
+  const panel = page.getByTestId("egyptian-brand-catalog-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("NORI — Black Zip-Up Jacket")).toBeVisible();
+  await expect(
+    panel.getByText(/Price, sizes and availability are confirmed on the brand's website\./i)
+  ).toBeVisible();
+  await expect(panel.getByText(/pending_review/i).first()).toBeVisible();
+
+  const link = panel.getByRole("link", { name: /View on brand website/i });
+  await expect(link).toHaveAttribute("href", "https://norieg.com/products/black-zip-up-jacket");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+
+  // Strictly ZERO <img> elements and ZERO network requests to the external storefront!
+  await expect(panel.locator("img")).toHaveCount(0);
+  expect(externalRequests).toEqual([]);
+
+  // Mobile 390px layout check
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(100);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(2);
 });
 });

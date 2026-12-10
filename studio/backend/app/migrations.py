@@ -612,6 +612,8 @@ MIGRATIONS: list[Migration] = [
     ),
 ]
 
+LATEST_SCHEMA_VERSION = MIGRATIONS[-1].version
+
 
 def run_migrations(db_path: Path) -> list[dict[str, object]]:
     """Apply all pending versioned migrations transactionally."""

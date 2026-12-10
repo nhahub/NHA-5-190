@@ -426,7 +426,7 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     // Trip / Packing Capsule Planner (live M3/M4 capsule)
     await page.getByRole("button", { name: "Plan Trip" }).click();
     await page.getByRole("button", { name: "Build Packing Capsule" }).click();
-    await expect(page.getByText(/Pack \d+ versatile piece/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Packing Checklist \(\d+ pieces\)/i)).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: path.join(shotsDir, "14-trip-packing-planner.png") });
 
     await ctx.close();
@@ -492,10 +492,15 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await expect(studio.getByRole("button", { name: /Clear exclusions \(1\)/i })).toBeVisible({ timeout: 20_000 });
     await studio.getByRole("button", { name: /Clear exclusions \(1\)/i }).click();
 
-    // Open Connected Wardrobe Additions (reliable v2 gap + honest inactive Egyptian brands)
+    // Open Connected Wardrobe Additions (reliable v2 gap + verified text-only NORI link + pending_review disclosure)
     await studio.getByRole("button", { name: /Explore Additions/i }).click();
     await expect(studio.getByText(/exact structural outfits/i)).toBeVisible({ timeout: 20_000 });
-    await expect(studio.getByText(/pending_review/i)).toBeVisible();
+    await expect(studio.getByText(/pending_review/i).first()).toBeVisible();
+    const catalogPanel = studio.getByTestId("egyptian-brand-catalog-panel");
+    await expect(catalogPanel).toBeVisible();
+    await expect(catalogPanel.locator("img")).toHaveCount(0);
+    await expect(catalogPanel.getByText(/NORI — Black Zip-Up Jacket/i)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "18-egyptian-link-only-catalog.png"), fullPage: false });
 
     // 2. Pagination: click "Load more outfits" when >12 valid candidates exist
     const loadMoreBtn = page.getByRole("button", { name: /Load more outfits/i });
@@ -505,11 +510,13 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
       await expect.poll(async () => page.locator("article.outfit-card").count()).toBeGreaterThan(beforeCount);
     }
 
-    // 3. Upload a real sample garment & click "Style this new piece" immediately afterward
+    // 3. Upload a real sample garment & verify garment-focused colour extraction + "Style this new piece"
     await page.getByRole("button", { name: /Upload photo/i }).click();
     const upDlg = page.getByRole("dialog");
     await upDlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
     await expect(upDlg.getByText(/Photo verified/i)).toBeVisible({ timeout: 45_000 });
+    await expect(upDlg.getByRole("button", { name: "Adjust colour region" })).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "17-garment-color-upload.png"), fullPage: false });
     await upDlg.locator("#garment-category").selectOption("outerwear");
     await upDlg.getByRole("button", { name: "Save to wardrobe" }).click();
     await expect(upDlg).toBeHidden({ timeout: 45_000 });
@@ -519,6 +526,13 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await styleNewBtn.click();
     await expect(page.getByText(/Styling around piece:/i)).toBeVisible({ timeout: 20_000 });
     await expect(page.locator("article.outfit-card").first()).toBeVisible();
+
+    // 3b. Realistic 5-day Balanced Trip Planner on Nadia's real wardrobe
+    await page.getByRole("button", { name: "Plan Trip", exact: true }).click();
+    await page.getByRole("button", { name: "5 days", exact: true }).click();
+    await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+    await expect(page.getByText(/Day-by-Day Outfits \(5\/5 days\)/i)).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(shotsDir, "19-realistic-trip-planner-5day.png"), fullPage: false });
 
     // 4. Wardrobe availability toggle (Available -> In Laundry)
     await page.getByRole("button", { name: /Wardrobe \(/i }).click();
