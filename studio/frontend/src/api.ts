@@ -470,6 +470,14 @@ export const api = {
     days: number;
     occasions: string[];
     weather?: string | null;
+    packing_mode?: "balanced" | "light";
+    laundry_available?: boolean;
+    laundry_after_day?: number | null;
+    allow_top_reuse?: boolean;
+    must_pack_item_ids?: string[];
+    excluded_item_ids?: string[];
+    plan_seed?: number;
+    avoid_plan_signature?: string | null;
   }): Promise<TripPlanResponse> {
     return request<TripPlanResponse>("/api/planner/trip", {
       method: "POST",

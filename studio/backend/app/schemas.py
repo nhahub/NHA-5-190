@@ -373,6 +373,14 @@ class TripPlanRequest(BaseModel):
     days: int = Field(default=3, ge=1, le=14)
     occasions: list[str] = Field(default_factory=lambda: ["smart_casual"])
     weather: str | None = None
+    packing_mode: Literal["balanced", "light"] = "balanced"
+    laundry_available: bool = False
+    laundry_after_day: int | None = Field(default=None, ge=1, le=13)
+    allow_top_reuse: bool = False
+    must_pack_item_ids: list[str] = Field(default_factory=list)
+    excluded_item_ids: list[str] = Field(default_factory=list)
+    plan_seed: int = Field(default=0, ge=0, le=1000)
+    avoid_plan_signature: str | None = Field(default=None, max_length=64)
 
 
 class TripDayPlan(BaseModel):
@@ -392,6 +400,23 @@ class TripPlanResponse(BaseModel):
     reuse_ratio: float
     coverage_note: str
     missing_note: str | None = None
+    status: Literal["complete", "incomplete", "conflict", "empty"] = "complete"
+    packing_mode: Literal["balanced", "light"] = "balanced"
+    laundry_available: bool = False
+    laundry_after_day: int | None = None
+    allow_top_reuse: bool = False
+    must_pack_item_ids: list[str] = Field(default_factory=list)
+    excluded_item_ids: list[str] = Field(default_factory=list)
+    uncovered_days: list[int] = Field(default_factory=list)
+    missing_requirements: list[str] = Field(default_factory=list)
+    unavoidable_reuse_notes: list[str] = Field(default_factory=list)
+    relaxation_options: list[dict[str, str]] = Field(default_factory=list)
+    garment_usage: list[dict[str, Any]] = Field(default_factory=list)
+    planning_assumptions: list[str] = Field(default_factory=list)
+    diversity_metrics: dict[str, Any] = Field(default_factory=dict)
+    plan_signature: str = ""
+    weather_note: str | None = None
+    plan_seed: int = 0
 
 
 class FeedbackRequest(BaseModel):

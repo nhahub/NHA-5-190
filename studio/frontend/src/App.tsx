@@ -985,6 +985,7 @@ export function App() {
           <TripPlannerView
             key={user.id}
             ownerName={user.name}
+            items={items}
             occasions={metadata.occasions}
             categories={metadata.categories}
             weatherConditions={metadata.weather_conditions ?? []}

@@ -365,6 +365,15 @@ export interface TripDayPlan {
   outfit: RankedOutfitResponse;
 }
 
+export interface TripGarmentUsage {
+  item_id: string;
+  name: string;
+  category: string;
+  wear_count: number;
+  days_worn: number[];
+  reused_after_laundry: boolean;
+}
+
 export interface TripPlanResponse {
   days: number;
   weather: string | null;
@@ -375,6 +384,32 @@ export interface TripPlanResponse {
   reuse_ratio: number;
   coverage_note: string;
   missing_note: string | null;
+  status?: "complete" | "incomplete" | "conflict" | "empty";
+  packing_mode?: "balanced" | "light";
+  laundry_available?: boolean;
+  laundry_after_day?: number | null;
+  allow_top_reuse?: boolean;
+  must_pack_item_ids?: string[];
+  excluded_item_ids?: string[];
+  uncovered_days?: number[];
+  missing_requirements?: string[];
+  unavoidable_reuse_notes?: string[];
+  relaxation_options?: { action: string; label: string }[];
+  garment_usage?: TripGarmentUsage[];
+  planning_assumptions?: string[];
+  diversity_metrics?: {
+    unique_outfits: number;
+    unique_core_outfits: number;
+    exact_outfit_repeats: number;
+    top_dress_reuses: number;
+    consecutive_top_repeats: number;
+    bag_only_swaps: number;
+    avg_compatibility: number | null;
+    weather_match_ratio: number | null;
+  };
+  plan_signature?: string;
+  weather_note?: string | null;
+  plan_seed?: number;
 }
 
 export interface SavedOutfitRecord {

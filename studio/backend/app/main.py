@@ -152,6 +152,7 @@ from app.v2_catalog import (
 from app.v2_gap_analysis import analyze_reliable_wardrobe_gaps
 from app.v2_outfit_controls import generate_controlled_outfit, replace_single_piece
 from app.v2_recognition import get_garment_identity_recognizer
+from app.v2_trip_planner import plan_realistic_trip
 from app.v2_weather import resolve_weather
 
 logging.basicConfig(level=logging.INFO)
@@ -1704,23 +1705,42 @@ def create_app(
         bad_occs = [o for o in payload.occasions if o not in VALID_OCCASION_IDS]
         if bad_occs:
             raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occs}")
-        if payload.weather and payload.weather not in VALID_WEATHER_IDS:
+        selected_weather = _normalize_weather_param(payload.weather)
+        if (
+            payload.laundry_available
+            and payload.laundry_after_day is not None
+            and payload.days >= 2
+            and payload.laundry_after_day >= payload.days
+        ):
             raise HTTPException(
-                status_code=400, detail=f"Unsupported weather condition '{payload.weather}'."
+                status_code=400,
+                detail=(
+                    f"laundry_after_day ({payload.laundry_after_day}) must be earlier than "
+                    f"trip length ({payload.days} days)."
+                ),
             )
 
-        items = db.list_items(auth.user["id"], availability="available")
+        all_items = db.list_items(auth.user["id"])
         events = db.list_feedback_events(auth.user["id"])
         saved_map = db.get_saved_outfit_map(auth.user["id"])
-        return adapter.plan_trip_capsule(
+        return plan_realistic_trip(
+            adapter=adapter,
             user_id=auth.user["id"],
-            items=items,
+            items=all_items,
             days=payload.days,
             occasions=payload.occasions,
             feedback_events=events,
             saved_outfit_map=saved_map,
-            weather=payload.weather,
+            weather=selected_weather,
+            packing_mode=payload.packing_mode,
+            laundry_available=payload.laundry_available,
+            laundry_after_day=payload.laundry_after_day,
+            allow_top_reuse=payload.allow_top_reuse,
+            must_pack_item_ids=payload.must_pack_item_ids,
+            excluded_item_ids=payload.excluded_item_ids,
             avoided_colors=auth.user.get("avoided_colors", []),
+            plan_seed=payload.plan_seed,
+            avoid_plan_signature=payload.avoid_plan_signature,
         )
 
     @app.post("/api/feedback", response_model=FeedbackResponse)
