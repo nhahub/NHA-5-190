@@ -63,7 +63,9 @@ def validate_password_policy(password: str, settings: SecuritySettings) -> None:
             "Passphrases with spaces are supported."
         )
     if len(password) > settings.max_password_length:
-        raise ValueError(f"Password must be at most {settings.max_password_length} characters long.")
+        raise ValueError(
+            f"Password must be at most {settings.max_password_length} characters long."
+        )
     if not password.strip():
         raise ValueError("Password cannot consist only of spaces.")
 

@@ -6,7 +6,8 @@ Covers:
 - Duplicate-photo SHA-256 warnings without auto-deletion
 - Controlled outfit generation: locks, multi-lock conflicts, one-piece replacement, exclusions,
   meaningful core regeneration, shown-history persistence across restart & cross-account isolation
-- Garment availability states (available / laundry / unavailable) across outfits, replacements & trips
+- Garment availability states (available / laundry / unavailable) across outfits, replacements &
+  trips
 - Wear-log duplicate prevention & separate dislike reasons
 - Reliable v2 gap analysis around and above the 250-candidate cap ceiling + no_useful_addition
 - Independent Egyptian online-brand catalog: pending_review default, admin-only RBAC, SSRF URL
@@ -16,32 +17,27 @@ Covers:
 
 from __future__ import annotations
 
-import io
-import sqlite3
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
-
 from app.config import SecuritySettings
 from app.db import StudioDatabase
 from app.main import create_app
-from app.migrations import get_schema_version, run_migrations
 from app.security import utc_now, utc_now_iso
 from app.v2_catalog import (
     CANDIDATE_EGYPTIAN_BRANDS,
     CatalogValidationError,
     import_catalog_products,
     match_catalog_products_to_gap,
-    upsert_catalog_brand,
     validate_catalog_url,
 )
 from app.v2_gap_analysis import analyze_reliable_wardrobe_gaps, exact_structural_combinations
 from app.v2_recognition import StudioGarmentIdentityRecognizer
 from app.v2_weather import resolve_weather
+from fastapi.testclient import TestClient
+from PIL import Image
 
 SEED_ASSETS_DIR = Path(__file__).resolve().parents[1] / "seed_assets"
 
@@ -92,12 +88,16 @@ def v2_app_factory(tmp_path: Path):
     return _build, db_path, storage_dir
 
 
-def test_v2_recognition_duplicate_warning_and_correction_tracking(v2_app_factory, monkeypatch) -> None:
+def test_v2_recognition_duplicate_warning_and_correction_tracking(
+    v2_app_factory, monkeypatch
+) -> None:
     build, _db_path, _storage_dir = v2_app_factory
     app = build()
 
     with TestClient(app) as client:
-        reg = _register(client, "Rec Tester", "rec_v2@example.com", "recognition v2 passphrase 2026")
+        reg = _register(
+            client, "Rec Tester", "rec_v2@example.com", "recognition v2 passphrase 2026"
+        )
         csrf = reg["csrf_token"]
 
         hoodie_bytes = _seed_photo_bytes("nadia_top_white_tee.jpg")
@@ -161,7 +161,11 @@ def test_v2_recognition_duplicate_warning_and_correction_tracking(v2_app_factory
 
     # Manual fallback when recognizer fails to load
     broken = StudioGarmentIdentityRecognizer()
-    monkeypatch.setattr(broken, "_ensure_text_features", lambda: (_ for _ in ()).throw(RuntimeError("simulated_missing_weights")))
+    monkeypatch.setattr(
+        broken,
+        "_ensure_text_features",
+        lambda: (_ for _ in ()).throw(RuntimeError("simulated_missing_weights")),
+    )
     fallback = broken.identify(Image.new("RGB", (64, 64), (180, 180, 180)))
     assert fallback.status == "manual_fallback"
     assert fallback.suggested_category is None
@@ -180,7 +184,9 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
         assert demo_a.status_code == 201
         csrf_a = demo_a.json()["csrf_token"]
 
-        reg_b = _register(client_b, "Other User", "other_v2@example.com", "other user passphrase 2026")
+        reg_b = _register(
+            client_b, "Other User", "other_v2@example.com", "other user passphrase 2026"
+        )
         csrf_b = reg_b["csrf_token"]
 
         items_a = client_a.get("/api/wardrobe/items").json()
@@ -205,7 +211,8 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
         assert tops[0]["id"] in piece_ids_1 and bottoms[0]["id"] in piece_ids_1
         assert c1_json["why_this_outfit"]
 
-        # 2. Multi-lock conflict: locking two tops simultaneously MUST return clear blocking constraint
+        # 2. Multi-lock conflict: locking two tops simultaneously MUST return clear blocking
+        # constraint
         conflict = client_a.post(
             "/api/recommendations/controlled",
             json={
@@ -232,7 +239,8 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
         assert contradict.json()["outfit"] is None
         assert "both locked and excluded" in contradict.json()["blocking_constraint"]
 
-        # 4. Replace one piece: keeps all other items unchanged, preserves role, excludes original, <= 3
+        # 4. Replace one piece: keeps all other items unchanged, preserves role, excludes original,
+        # <= 3
         rep_res = client_a.post(
             "/api/recommendations/replace-piece",
             json={
@@ -269,7 +277,8 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
         assert ctrl2.json()["outfit"]["outfit_id"] != c1_json["outfit"]["outfit_id"]
         assert tops[0]["id"] in {p["id"] for p in ctrl2.json()["outfit"]["pieces"]}
 
-        # 6. Availability state: mark tops[0] as laundry -> excluded from outfits, replacements, and trips!
+        # 6. Availability state: mark tops[0] as laundry -> excluded from outfits, replacements, and
+        # trips!
         laundry_patch = client_a.patch(
             f"/api/wardrobe/items/{tops[0]['id']}",
             json={"availability": "laundry"},
@@ -353,7 +362,9 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
         db = restarted_app.state.db
         with db.connect() as conn:
             shown_count = conn.execute("SELECT COUNT(*) FROM outfit_shown_history").fetchone()[0]
-            reason_count = conn.execute("SELECT COUNT(*) FROM outfit_feedback_reasons").fetchone()[0]
+            reason_count = conn.execute("SELECT COUNT(*) FROM outfit_feedback_reasons").fetchone()[
+                0
+            ]
         assert shown_count >= 2
         assert reason_count == 1
         assert client_re.get("/api/health").json()["schema_version"] == 5
@@ -364,16 +375,34 @@ def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_fact
     app = build()
     adapter = app.state.adapter
 
-    # 1. Exact structural combinatorics check (derived from frozen 6 templates: separates_core/outerwear/bag + one_piece_core/outerwear/bag)
+    # 1. Exact structural combinatorics check (derived from frozen 6 templates:
+    # separates_core/outerwear/bag + one_piece_core/outerwear/bag)
     assert exact_structural_combinations({"top": 0, "bottom": 3, "footwear": 2}) == 0
     assert exact_structural_combinations({"top": 2, "bottom": 2, "footwear": 2}) == 8
-    assert exact_structural_combinations({"top": 1, "bottom": 1, "footwear": 1, "outerwear": 1, "one_piece": 1, "bag": 1}) == 6
-    assert exact_structural_combinations({"top": 8, "bottom": 6, "footwear": 5, "outerwear": 4, "bag": 3}) == 1920
+    assert (
+        exact_structural_combinations(
+            {"top": 1, "bottom": 1, "footwear": 1, "outerwear": 1, "one_piece": 1, "bag": 1}
+        )
+        == 6
+    )
+    assert (
+        exact_structural_combinations(
+            {"top": 8, "bottom": 6, "footwear": 5, "outerwear": 4, "bag": 3}
+        )
+        == 1920
+    )
 
     # 2. Large 30-item wardrobe well above 250-candidate ceiling (must NEVER produce capped 0 gain!)
     large_items: list[dict[str, Any]] = []
     idx = 0
-    for cat, count in (("top", 8), ("bottom", 6), ("footwear", 5), ("outerwear", 4), ("bag", 3), ("one_piece", 0)):
+    for cat, count in (
+        ("top", 8),
+        ("bottom", 6),
+        ("footwear", 5),
+        ("outerwear", 4),
+        ("bag", 3),
+        ("one_piece", 0),
+    ):
         for n in range(count):
             idx += 1
             large_items.append(
@@ -405,7 +434,14 @@ def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_fact
     # 3. Balanced wardrobe with every core category well-stocked -> valid `no_useful_addition`
     balanced_items: list[dict[str, Any]] = []
     idx = 0
-    for cat, count in (("top", 5), ("bottom", 4), ("footwear", 4), ("outerwear", 3), ("one_piece", 3), ("bag", 3)):
+    for cat, count in (
+        ("top", 5),
+        ("bottom", 4),
+        ("footwear", 4),
+        ("outerwear", 3),
+        ("one_piece", 3),
+        ("bag", 3),
+    ):
         for n in range(count):
             idx += 1
             balanced_items.append(
@@ -430,7 +466,9 @@ def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_fact
     assert bal_gap["primary_need"] is None
 
 
-def test_v2_catalog_ssrf_admin_rbac_idempotent_import_and_budget_size_matching(v2_app_factory) -> None:
+def test_v2_catalog_ssrf_admin_rbac_idempotent_import_and_budget_size_matching(
+    v2_app_factory,
+) -> None:
     build, db_path, _storage_dir = v2_app_factory
     app = build()
     db: StudioDatabase = app.state.db
@@ -450,7 +488,9 @@ def test_v2_catalog_ssrf_admin_rbac_idempotent_import_and_budget_size_matching(v
 
     # 2. All 10 candidate Egyptian brands are seeded strictly inactive / pending_review
     with TestClient(app) as user_client, TestClient(app) as admin_client:
-        reg_u = _register(user_client, "Shopper", "shopper_v2@example.com", "shopper passphrase 2026")
+        reg_u = _register(
+            user_client, "Shopper", "shopper_v2@example.com", "shopper passphrase 2026"
+        )
         csrf_u = reg_u["csrf_token"]
 
         brands_res = user_client.get("/api/catalog/brands")
@@ -500,7 +540,9 @@ def test_v2_catalog_ssrf_admin_rbac_idempotent_import_and_budget_size_matching(v
         assert u_json["shopping_preference"] == "menswear"
 
         # Promote second user to admin strictly via DB (test-only) to test admin import & matching
-        reg_adm = _register(admin_client, "Catalog Admin", "cat_admin@example.com", "catalog admin passphrase 2026")
+        reg_adm = _register(
+            admin_client, "Catalog Admin", "cat_admin@example.com", "catalog admin passphrase 2026"
+        )
         db.promote_user_to_admin(reg_adm["user"]["id"])
         csrf_adm = reg_adm["csrf_token"]
 
@@ -705,6 +747,8 @@ def test_v2_optional_weather_feature_flag_cache_timeout_and_manual_override(v2_a
         def fetch_city_weather(self, city_key: str, *, days_ahead: int = 0) -> dict[str, Any]:
             raise TimeoutError("simulated timeout")
 
-    fallback_err = resolve_weather(db, city="alexandria", provider=_FailingProvider(), live_enabled=True)
+    fallback_err = resolve_weather(
+        db, city="alexandria", provider=_FailingProvider(), live_enabled=True
+    )
     assert fallback_err.mode == "fallback_manual"
     assert "timeout" in fallback_err.note.lower() or "manual" in fallback_err.note.lower()

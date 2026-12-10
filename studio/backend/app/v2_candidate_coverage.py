@@ -19,7 +19,6 @@ import json
 from collections import OrderedDict
 from typing import Any, Mapping, Sequence
 
-from app.config import WARDIQ_CATEGORIES
 from wardiq.compatibility.candidate_generator import load_candidate_rules
 
 TEMPLATE_ACTIVE_CATEGORIES: frozenset[str] = frozenset(
@@ -36,7 +35,9 @@ def exact_structural_combinations(
     *,
     templates: Sequence[Mapping[str, Any]] | None = None,
 ) -> int:
-    """Exact mathematical count of valid WARDIQ outfits derived directly from frozen template definitions."""
+    """Exact mathematical count of valid WARDIQ outfits derived directly from frozen template
+    definitions.
+    """
     active_templates = templates if templates is not None else _DEFAULT_TEMPLATES
     total = 0
     for tpl in active_templates:
@@ -51,7 +52,9 @@ def exact_structural_combinations(
 
 
 def compute_wardrobe_fingerprint(items: Sequence[Mapping[str, Any]]) -> str:
-    """Deterministic content hash covering every item attribute that affects candidate generation or scoring."""
+    """Deterministic content hash covering every item attribute that affects candidate generation or
+    scoring.
+    """
     rows = sorted(
         (
             str(it.get("id", "")),
@@ -107,7 +110,10 @@ def explain_item_outfit_ineligibility(
         if it.get("availability", "available") == "available"
     }
     if "footwear" not in avail_cats:
-        return "Add at least one Available Footwear item so outfits can be assembled with this garment."
+        return (
+            "Add at least one Available Footwear item so outfits can be assembled "
+            "with this garment."
+        )
     if cat == "top" and "bottom" not in avail_cats:
         return "Add at least one Available Bottom to pair with this Top."
     if cat == "bottom" and "top" not in avail_cats:
@@ -115,7 +121,10 @@ def explain_item_outfit_ineligibility(
     if cat in {"outerwear", "bag", "footwear"}:
         has_body = ("top" in avail_cats and "bottom" in avail_cats) or ("one_piece" in avail_cats)
         if not has_body:
-            return "Add a Top + Bottom (or a One-Piece / Dress) so this garment can form complete outfits."
+            return (
+                "Add a Top + Bottom (or a One-Piece / Dress) so this garment can form "
+                "complete outfits."
+            )
     return None
 
 
@@ -130,14 +139,16 @@ def build_fair_candidate_combinations(
     """Construct bounded, per-item-fair explicit combinations for frozen `generate_candidates`.
 
     Returns `(explicit_combinations, coverage_meta)`.
-    When `explicit_combinations` is `None`, the wardrobe is small enough (`exact_total <= max_candidates`)
+    When `explicit_combinations` is `None`, the wardrobe is small enough (`exact_total <=
+    max_candidates`)
     and unconstrained, so frozen `generate_candidates` runs exact complete enumeration directly.
     """
     templates = list(rules.get("outfit_templates", []))
     avail_items = [it for it in items if it.get("availability", "available") == "available"]
     item_by_id = {str(it["id"]): it for it in avail_items}
 
-    # Sort each category pool newest-first so freshly uploaded garments always get fair early coverage
+    # Sort each category pool newest-first so freshly uploaded garments always get fair early
+    # coverage
     by_cat: dict[str, list[Mapping[str, Any]]] = {}
     for it in avail_items:
         cat = str(it.get("category", ""))
@@ -161,7 +172,8 @@ def build_fair_candidate_combinations(
             if lid not in pinned_ids:
                 pinned_ids.append(lid)
 
-    # Path 1: Anchored or locked subset -> focus 100% of candidate budget strictly around pinned items!
+    # Path 1: Anchored or locked subset -> focus 100% of candidate budget strictly around pinned
+    # items!
     if pinned_ids:
         pinned_by_cat: dict[str, str] = {}
         for pid in pinned_ids:
@@ -192,14 +204,13 @@ def build_fair_candidate_combinations(
             tpl
             for tpl in templates
             if pinned_cats.issubset(set(tpl.get("required_categories") or []))
-            and all(
-                len(by_cat.get(c, [])) > 0 for c in (tpl.get("required_categories") or [])
-            )
+            and all(len(by_cat.get(c, [])) > 0 for c in (tpl.get("required_categories") or []))
         ]
         combos: list[tuple[str, ...]] = []
         seen: set[tuple[str, ...]] = set()
         if matching_templates:
-            # Round-robin across matching templates so anchored items get diverse templates without blowing up
+            # Round-robin across matching templates so anchored items get diverse templates without
+            # blowing up
             tpl_iters = []
             for tpl in matching_templates:
                 req = list(tpl.get("required_categories") or [])
@@ -232,14 +243,18 @@ def build_fair_candidate_combinations(
             "exact_structural_total": exact_total,
             "is_truncated": len(combos) >= max_candidates,
             "eligible_core_items": len(eligible_core_items),
-            "candidate_covered_items": len(covered_ids & {str(x["id"]) for x in eligible_core_items}),
+            "candidate_covered_items": len(
+                covered_ids & {str(x["id"]) for x in eligible_core_items}
+            ),
             "candidate_coverage_ratio": round(
-                len(covered_ids & {str(x["id"]) for x in eligible_core_items}) / max(1, len(eligible_core_items)),
+                len(covered_ids & {str(x["id"]) for x in eligible_core_items})
+                / max(1, len(eligible_core_items)),
                 4,
             ),
         }
 
-    # Path 2: Unconstrained wardrobe that fits completely inside max_candidates -> exact complete enumeration!
+    # Path 2: Unconstrained wardrobe that fits completely inside max_candidates -> exact complete
+    # enumeration!
     if exact_total <= max_candidates:
         return None, {
             "strategy": "exact_unbounded",
@@ -251,7 +266,8 @@ def build_fair_candidate_combinations(
         }
 
     # Path 3: Crowded wardrobe (exact_total > max_candidates) -> bounded fair coverage guaranteeing
-    # every eligible garment (especially newly uploaded items) enters candidate generation without explosion!
+    # every eligible garment (especially newly uploaded items) enters candidate generation without
+    # explosion!
     active_templates = [
         tpl
         for tpl in templates
@@ -271,7 +287,8 @@ def build_fair_candidate_combinations(
     combos = []
     seen = set()
 
-    # Stage 1: Guarantee every eligible core garment (sorted newest-first globally!) enters candidates
+    # Stage 1: Guarantee every eligible core garment (sorted newest-first globally!) enters
+    # candidates
     ordered_core = sorted(
         eligible_core_items,
         key=lambda x: (str(x.get("created_at") or ""), str(x.get("id") or "")),
@@ -285,13 +302,19 @@ def build_fair_candidate_combinations(
             break
         iid = str(item["id"])
         icat = str(item["category"])
-        item_templates = [t for t in active_templates if icat in (t.get("required_categories") or [])]
+        item_templates = [
+            t for t in active_templates if icat in (t.get("required_categories") or [])
+        ]
         if not item_templates:
             continue
         added_for_item = 0
         attempts = 0
         max_attempts = per_item_quota * 6
-        while added_for_item < per_item_quota and attempts < max_attempts and len(combos) < max_candidates:
+        while (
+            added_for_item < per_item_quota
+            and attempts < max_attempts
+            and len(combos) < max_candidates
+        ):
             tpl = item_templates[attempts % len(item_templates)]
             attempts += 1
             chosen: list[str] = []
@@ -309,7 +332,8 @@ def build_fair_candidate_combinations(
                 combos.append(key)
                 added_for_item += 1
 
-    # Stage 2: Fill remaining budget round-robin across active templates (balancing separates & one_piece)
+    # Stage 2: Fill remaining budget round-robin across active templates (balancing separates &
+    # one_piece)
     tpl_idx = 0
     stalls = 0
     while len(combos) < max_candidates and stalls < len(active_templates) * 12:
@@ -349,7 +373,9 @@ class StudioScoreCache:
     def __init__(self, *, max_pair_entries: int = 50_000, max_rec_entries: int = 128) -> None:
         self._max_pair_entries = max_pair_entries
         self._max_rec_entries = max_rec_entries
-        self._pair_cache: OrderedDict[tuple[Any, ...], tuple[float, float | None, float, str]] = OrderedDict()
+        self._pair_cache: OrderedDict[tuple[Any, ...], tuple[float, float | None, float, str]] = (
+            OrderedDict()
+        )
         self._rec_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
         self._user_rec_keys: dict[str, set[tuple[Any, ...]]] = {}
         self.pair_hits = 0

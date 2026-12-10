@@ -320,7 +320,6 @@ class WearLogCreateRequest(BaseModel):
             raise ValueError("Wear date must be a valid ISO calendar date.") from exc
 
 
-
 class WearLogRecord(BaseModel):
     id: str
     user_id: str
@@ -484,7 +483,10 @@ class CapabilityStatusItem(BaseModel):
     name: str
     status: Literal["connected_wardiq", "demo_rules", "waiting_artifact"]
     status_label: str
-    mode_tag: Literal["trained_provisional", "rule_based", "manual", "demo_fallback", "unavailable"] | None = None
+    mode_tag: (
+        Literal["trained_provisional", "rule_based", "manual", "demo_fallback", "unavailable"]
+        | None
+    ) = None
     module_or_provider: str
     detail: str
 
@@ -526,6 +528,7 @@ class MetadataResponse(BaseModel):
 # ----------------------------------------------------------------------
 class ControlledOutfitRequest(BaseModel):
     occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    weather: str | None = None
     locked_item_ids: list[str] = Field(default_factory=list)
     excluded_item_ids: list[str] = Field(default_factory=list)
     shown_outfit_ids: list[str] = Field(default_factory=list)
@@ -537,6 +540,8 @@ class ControlledOutfitResponse(BaseModel):
     outfit: RankedOutfitResponse | None = None
     occasion: str
     occasion_label: str
+    weather: str | None = None
+    weather_note: str | None = None
     selection_policy: str
     status: Literal["ok", "conflict", "exhausted", "empty"]
     message: str
@@ -556,6 +561,7 @@ class ControlledOutfitResponse(BaseModel):
 
 class ReplacePieceRequest(BaseModel):
     occasion: str = Field(default="smart_casual", min_length=1, max_length=64)
+    weather: str | None = None
     current_outfit_item_ids: list[str] = Field(min_length=2, max_length=6)
     replace_item_id: str = Field(min_length=1, max_length=64)
     locked_item_ids: list[str] = Field(default_factory=list)
@@ -575,6 +581,8 @@ class ReplacePieceResponse(BaseModel):
     message: str
     replaced_item_id: str
     replaced_category: str | None = None
+    weather: str | None = None
+    weather_note: str | None = None
     alternatives: list[ReplacementOptionResponse] = Field(default_factory=list)
     blocking_constraint: str | None = None
 
@@ -610,7 +618,9 @@ class CatalogProductImportRequest(BaseModel):
     mapped_category: str = Field(min_length=1, max_length=64)
     mapped_subcategory: str | None = Field(default=None, max_length=64)
     color_name: str = Field(default="Unknown", max_length=64)
-    retailer_classification: Literal["menswear", "womenswear", "unisex", "unspecified"] = "unspecified"
+    retailer_classification: Literal["menswear", "womenswear", "unisex", "unspecified"] = (
+        "unspecified"
+    )
     size_guide_url: str | None = Field(default=None, max_length=400)
     price_excludes_delivery: bool = True
     is_synthetic_fixture: bool = False

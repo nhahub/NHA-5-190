@@ -30,7 +30,9 @@ from app.storage import create_photo_storage
 
 def _prompt_password(prompt_label: str = "Password") -> str:
     settings = load_security_settings()
-    pw1 = getpass.getpass(f"{prompt_label} (min {settings.min_password_length} chars, passphrases welcome): ")
+    pw1 = getpass.getpass(
+        f"{prompt_label} (min {settings.min_password_length} chars, passphrases welcome): "
+    )
     pw2 = getpass.getpass(f"Confirm {prompt_label.lower()}: ")
     if pw1 != pw2:
         raise ValueError("Passwords do not match.")
@@ -61,8 +63,10 @@ def cmd_create_admin(args: argparse.Namespace) -> int:
     if existing:
         if not args.promote:
             print(
-                f"Account '{email_display}' already exists (role={existing['role']}, status={existing['status']}). "
-                "Pass --promote to grant administrator privileges to an existing registered account.",
+                f"Account '{email_display}' already exists (role={existing['role']}, "
+                f"status={existing['status']}). "
+                "Pass --promote to grant administrator privileges to an existing registered "
+                "account.",
                 file=sys.stderr,
             )
             return 2
@@ -164,7 +168,10 @@ def cmd_backup(args: argparse.Namespace) -> int:
         "photo_files": file_count,
     }
     (out_dir / "backup_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(f"Backup complete: {out_dir} (schema v{manifest['schema_version']}, {file_count} photo files)")
+    print(
+        f"Backup complete: {out_dir} (schema v{manifest['schema_version']}, {file_count} photo "
+        "files)"
+    )
     return 0
 
 
@@ -211,34 +218,52 @@ def cmd_restore(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m app.cli", description="WARDIQ Studio Admin CLI")
+    parser = argparse.ArgumentParser(
+        prog="python -m app.cli", description="WARDIQ Studio Admin CLI"
+    )
     parser.add_argument("--db-path", default=str(DB_PATH), help="Path to SQLite database file")
-    parser.add_argument("--storage-dir", default=str(STORAGE_DIR), help="Path to local photo storage directory")
+    parser.add_argument(
+        "--storage-dir", default=str(STORAGE_DIR), help="Path to local photo storage directory"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_mig = sub.add_parser("migrate", help="Apply pending SQLite schema migrations")
     p_mig.set_defaults(func=cmd_migrate)
 
-    p_adm = sub.add_parser("create-admin", help="Create the first admin or promote an existing user")
+    p_adm = sub.add_parser(
+        "create-admin", help="Create the first admin or promote an existing user"
+    )
     p_adm.add_argument("--email", required=True, help="Admin email address")
     p_adm.add_argument("--name", default="", help="Admin display name")
-    p_adm.add_argument("--promote", action="store_true", help="Promote an existing registered user to admin")
+    p_adm.add_argument(
+        "--promote", action="store_true", help="Promote an existing registered user to admin"
+    )
     p_adm.set_defaults(func=cmd_create_admin)
 
-    p_rst = sub.add_parser("reset-password", help="Locally reset a registered user's password and revoke sessions")
+    p_rst = sub.add_parser(
+        "reset-password", help="Locally reset a registered user's password and revoke sessions"
+    )
     p_rst.add_argument("--email", required=True, help="User email address")
     p_rst.set_defaults(func=cmd_reset_password)
 
-    p_cln = sub.add_parser("cleanup-demos", help="Delete expired temporary demo sessions and uploaded demo files")
+    p_cln = sub.add_parser(
+        "cleanup-demos", help="Delete expired temporary demo sessions and uploaded demo files"
+    )
     p_cln.set_defaults(func=cmd_cleanup_demos)
 
-    p_bak = sub.add_parser("backup", help="Create a consistent backup of SQLite DB and uploaded photos")
+    p_bak = sub.add_parser(
+        "backup", help="Create a consistent backup of SQLite DB and uploaded photos"
+    )
     p_bak.add_argument("--output", required=True, help="Destination backup directory")
     p_bak.set_defaults(func=cmd_backup)
 
-    p_res = sub.add_parser("restore", help="Restore SQLite DB and uploaded photos from a backup directory")
+    p_res = sub.add_parser(
+        "restore", help="Restore SQLite DB and uploaded photos from a backup directory"
+    )
     p_res.add_argument("--source", required=True, help="Source backup directory")
-    p_res.add_argument("--confirm", action="store_true", help="Confirm overwriting current local data")
+    p_res.add_argument(
+        "--confirm", action="store_true", help="Confirm overwriting current local data"
+    )
     p_res.set_defaults(func=cmd_restore)
 
     return parser

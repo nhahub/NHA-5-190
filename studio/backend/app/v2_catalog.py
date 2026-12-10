@@ -36,7 +36,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://norieg.com/",
         "status": "pending_review",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Egyptian streetwear (hoodies, sweatpants, crewnecks, sets). Inactive pending partner feed/image permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Egyptian streetwear (hoodies, sweatpants, crewnecks, sets). "
+            "Inactive pending partner feed/image permission."
+        ),
     },
     {
         "id": "brand_notfound_eg",
@@ -45,7 +48,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://notfoundco.com/",
         "status": "pending_review",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Cairo unisex minimal streetwear (tees, denim, sets). Inactive pending partner feed/image permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Cairo unisex minimal streetwear (tees, denim, sets). "
+            "Inactive pending partner feed/image permission."
+        ),
     },
     {
         "id": "brand_shal_eg",
@@ -54,7 +60,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://shalegypt.com/",
         "status": "pending_review",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Egyptian contemporary modest womenswear (dresses, pants, skirts, tops). Inactive pending partner feed/image permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Egyptian contemporary modest womenswear (dresses, pants, "
+            "skirts, tops). Inactive pending partner feed/image permission."
+        ),
     },
     {
         "id": "brand_masar_eg",
@@ -63,7 +72,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://masarstore.com/",
         "status": "pending_review",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Egyptian cotton basics & oversized tees. Caution: exclude imported-brand section. Inactive pending permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Egyptian cotton basics & oversized tees. Caution: exclude "
+            "imported-brand section. Inactive pending permission."
+        ),
     },
     {
         "id": "brand_broos_eg",
@@ -72,7 +84,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://broos.store/",
         "status": "pending_review",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Cairo heavyweight streetwear drops (hoodies, tees). Inactive pending partner feed/image permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Cairo heavyweight streetwear drops (hoodies, tees). Inactive "
+            "pending partner feed/image permission."
+        ),
     },
     {
         "id": "brand_akhwat_eg",
@@ -81,7 +96,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://akhwatdesigns.myshopify.com/",
         "status": "inactive",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Caution: prior expired promotional text observed. Kept inactive pending fresh review and permission.",
+        "notes": (
+            "Caution: prior expired promotional text observed. Kept inactive pending fresh review "
+            "and permission."
+        ),
     },
     {
         "id": "brand_reved_eg",
@@ -90,7 +108,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://revedeg.shop/",
         "status": "inactive",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: Egyptian women's label with limited inspected assortment. Kept inactive pending permission.",
+        "notes": (
+            "Revalidated 2026-12-09: Egyptian women's label with limited inspected assortment. "
+            "Kept inactive pending permission."
+        ),
     },
     {
         "id": "brand_aevora_eg",
@@ -108,7 +129,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://zilal.store/",
         "status": "inactive",
         "permission_basis": "unverified_pending_brand_permission",
-        "notes": "Revalidated 2026-12-09: modest hijabs/abayas; search description and assortment differed. Kept inactive.",
+        "notes": (
+            "Revalidated 2026-12-09: modest hijabs/abayas; search description and assortment "
+            "differed. Kept inactive."
+        ),
     },
     {
         "id": "brand_evermore_eg",
@@ -117,7 +141,10 @@ CANDIDATE_EGYPTIAN_BRANDS: list[dict[str, str]] = [
         "website_url": "https://evermoreegypt.com/",
         "status": "inactive",
         "permission_basis": "out_of_scope_homewear",
-        "notes": "Revalidated 2026-12-09: loungewear/homewear emphasis (pajamas, robes). Kept inactive for daily outfit catalog.",
+        "notes": (
+            "Revalidated 2026-12-09: loungewear/homewear emphasis (pajamas, robes). Kept inactive "
+            "for daily outfit catalog."
+        ),
     },
 ]
 
@@ -126,7 +153,9 @@ class CatalogValidationError(ValueError):
     """Raised when an imported URL, domain, or catalog payload violates safety or schema rules."""
 
 
-def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_dns: bool = False) -> str:
+def validate_catalog_url(
+    url: str, *, allowed_domain: str | None = None, check_dns: bool = False
+) -> str:
     """Validate an imported product/size-guide URL with SSRF protections."""
     raw = (url or "").strip()
     if not raw or len(raw) > 2048:
@@ -135,13 +164,20 @@ def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_d
     if parsed.scheme != "https":
         raise CatalogValidationError("Only HTTPS URLs are permitted for catalog records.")
     if not parsed.hostname or parsed.username or parsed.password:
-        raise CatalogValidationError("URL must contain a valid hostname without embedded credentials.")
+        raise CatalogValidationError(
+            "URL must contain a valid hostname without embedded credentials."
+        )
 
     host = parsed.hostname.lower().rstrip(".").strip("[]")
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"} or host.endswith(".local") or host.endswith(".internal"):
+    if (
+        host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
         raise CatalogValidationError("Local, loopback, or internal hostnames are blocked.")
 
-    # Reject raw IPv4/IPv6 literals (private, loopback, link-local, metadata 169.254.169.254, ULA fd00::/8, etc.)
+    # Reject raw IPv4/IPv6 literals (private, loopback, link-local, metadata 169.254.169.254, ULA
+    # fd00::/8, etc.)
     is_ip_literal = False
     try:
         ipaddress.ip_address(host)
@@ -170,7 +206,9 @@ def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_d
                     or ip_obj.is_multicast
                     or ip_obj.is_reserved
                 ):
-                    raise CatalogValidationError(f"Resolved IP for '{host}' is non-public and blocked.")
+                    raise CatalogValidationError(
+                        f"Resolved IP for '{host}' is non-public and blocked."
+                    )
         except socket.gaierror as exc:
             raise CatalogValidationError(f"Could not resolve hostname '{host}'.") from exc
 
@@ -180,21 +218,28 @@ def validate_catalog_url(url: str, *, allowed_domain: str | None = None, check_d
 def validate_redirect_chain(
     urls: list[str], *, allowed_domain: str | None = None, check_dns: bool = False
 ) -> list[str]:
-    """Validate every hop in an HTTP redirect chain (string checks alone are insufficient for live fetches)."""
+    """Validate every hop in an HTTP redirect chain (string checks alone are insufficient for live
+    fetches).
+    """
     if len(urls) > 5:
         raise CatalogValidationError("Redirect chain exceeds maximum allowed hops (5).")
-    return [validate_catalog_url(u, allowed_domain=allowed_domain, check_dns=check_dns) for u in urls]
+    return [
+        validate_catalog_url(u, allowed_domain=allowed_domain, check_dns=check_dns) for u in urls
+    ]
 
 
 def seed_candidate_brands(db: StudioDatabase) -> None:
-    """Idempotently register the 10 revalidated candidate Egyptian brands as pending_review/inactive."""
+    """Idempotently register the 10 revalidated candidate Egyptian brands
+    as pending_review/inactive.
+    """
     now = utc_now_iso()
     with db.connect() as conn:
         for b in CANDIDATE_EGYPTIAN_BRANDS:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO catalog_brands (
-                    id, name, domain, website_url, status, permission_basis, notes, created_at, updated_at
+                    id, name, domain, website_url, status,
+                    permission_basis, notes, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
@@ -217,9 +262,16 @@ def list_catalog_brands(db: StudioDatabase) -> list[dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT b.*,
-                   (SELECT COUNT(*) FROM catalog_products p WHERE p.brand_id = b.id AND p.status = 'active') AS active_product_count
+                   (
+                       SELECT COUNT(*) FROM catalog_products p
+                       WHERE p.brand_id = b.id AND p.status = 'active'
+                   ) AS active_product_count
             FROM catalog_brands b
-            ORDER BY CASE b.status WHEN 'approved' THEN 0 WHEN 'pending_review' THEN 1 ELSE 2 END, b.name ASC
+            ORDER BY CASE b.status
+                WHEN 'approved' THEN 0
+                WHEN 'pending_review' THEN 1
+                ELSE 2
+            END, b.name ASC
             """
         ).fetchall()
         return [dict(r) for r in rows]
@@ -236,31 +288,55 @@ def upsert_catalog_brand(
     notes: str = "",
 ) -> dict[str, Any]:
     if status not in {"pending_review", "approved", "inactive"}:
-        raise CatalogValidationError("Brand status must be 'pending_review', 'approved', or 'inactive'.")
+        raise CatalogValidationError(
+            "Brand status must be 'pending_review', 'approved', or 'inactive'."
+        )
     clean_domain = domain.strip().lower().rstrip("/")
     validate_catalog_url(website_url, allowed_domain=clean_domain)
     now = utc_now_iso()
     with db.connect() as conn:
-        existing = conn.execute("SELECT id FROM catalog_brands WHERE domain = ?", (clean_domain,)).fetchone()
+        existing = conn.execute(
+            "SELECT id FROM catalog_brands WHERE domain = ?", (clean_domain,)
+        ).fetchone()
         if existing:
             brand_id = str(existing["id"])
             conn.execute(
                 """
                 UPDATE catalog_brands
-                SET name = ?, website_url = ?, status = ?, permission_basis = ?, notes = ?, updated_at = ?
+                SET name = ?, website_url = ?, status = ?,
+                    permission_basis = ?, notes = ?, updated_at = ?
                 WHERE id = ?
                 """,
-                (name.strip(), website_url.strip(), status, permission_basis.strip(), notes.strip(), now, brand_id),
+                (
+                    name.strip(),
+                    website_url.strip(),
+                    status,
+                    permission_basis.strip(),
+                    notes.strip(),
+                    now,
+                    brand_id,
+                ),
             )
         else:
             brand_id = f"brand_{uuid4().hex[:12]}"
             conn.execute(
                 """
                 INSERT INTO catalog_brands (
-                    id, name, domain, website_url, status, permission_basis, notes, created_at, updated_at
+                    id, name, domain, website_url, status,
+                    permission_basis, notes, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (brand_id, name.strip(), clean_domain, website_url.strip(), status, permission_basis.strip(), notes.strip(), now, now),
+                (
+                    brand_id,
+                    name.strip(),
+                    clean_domain,
+                    website_url.strip(),
+                    status,
+                    permission_basis.strip(),
+                    notes.strip(),
+                    now,
+                    now,
+                ),
             )
         row = conn.execute("SELECT * FROM catalog_brands WHERE id = ?", (brand_id,)).fetchone()
         assert row is not None
@@ -278,12 +354,15 @@ def import_catalog_products(
 
     `import_mode`:
       - `authoritative_snapshot` (default): Incoming variant list for a product is authoritative;
-        previously stored variants omitted from the snapshot are retired (`stock_status = 'retired'`).
+        previously stored variants omitted from the snapshot are retired (`stock_status =
+        'retired'`).
       - `incremental`: Updates/inserts only supplied variants; untouched variants remain subject to
         per-variant freshness checks during matching.
     """
     if import_mode not in {"authoritative_snapshot", "incremental"}:
-        raise CatalogValidationError("import_mode must be 'authoritative_snapshot' or 'incremental'.")
+        raise CatalogValidationError(
+            "import_mode must be 'authoritative_snapshot' or 'incremental'."
+        )
     with db.connect() as conn:
         brand = conn.execute("SELECT * FROM catalog_brands WHERE id = ?", (brand_id,)).fetchone()
         if brand is None:
@@ -299,12 +378,18 @@ def import_catalog_products(
             ext_id = str(prod.get("external_id", "")).strip()
             title = str(prod.get("title", "")).strip()
             if not ext_id or not title:
-                raise CatalogValidationError("Each product requires non-empty external_id and title.")
+                raise CatalogValidationError(
+                    "Each product requires non-empty external_id and title."
+                )
 
-            source_url = validate_catalog_url(str(prod.get("source_url", "")), allowed_domain=allowed_domain)
+            source_url = validate_catalog_url(
+                str(prod.get("source_url", "")), allowed_domain=allowed_domain
+            )
             size_guide_url = prod.get("size_guide_url")
             if size_guide_url:
-                size_guide_url = validate_catalog_url(str(size_guide_url), allowed_domain=allowed_domain)
+                size_guide_url = validate_catalog_url(
+                    str(size_guide_url), allowed_domain=allowed_domain
+                )
             image_url = prod.get("image_url")
             if image_url:
                 image_url = validate_catalog_url(str(image_url), allowed_domain=allowed_domain)
@@ -314,7 +399,10 @@ def import_catalog_products(
                 raise CatalogValidationError(f"Unsupported mapped_category '{mapped_cat}'.")
             mapped_sub = prod.get("mapped_subcategory")
             if mapped_sub:
-                if mapped_sub not in SUBCATEGORY_BY_ID or SUBCATEGORY_BY_ID[mapped_sub]["category"] != mapped_cat:
+                if (
+                    mapped_sub not in SUBCATEGORY_BY_ID
+                    or SUBCATEGORY_BY_ID[mapped_sub]["category"] != mapped_cat
+                ):
                     raise CatalogValidationError(
                         f"Subcategory '{mapped_sub}' does not belong to category '{mapped_cat}'."
                     )
@@ -328,7 +416,9 @@ def import_catalog_products(
                 raise CatalogValidationError(f"Invalid product status '{prod_status}'.")
 
             verified_at = str(prod.get("verified_at") or now)
-            provenance = str(prod.get("source_provenance") or brand_dict["permission_basis"]).strip()
+            provenance = str(
+                prod.get("source_provenance") or brand_dict["permission_basis"]
+            ).strip()
             is_synth = 1 if prod.get("is_synthetic_fixture") else 0
             img_perm = 1 if prod.get("image_permitted") else 0
 
@@ -343,7 +433,8 @@ def import_catalog_products(
                     UPDATE catalog_products
                     SET source_url = ?, title = ?, source_category = ?, mapped_category = ?,
                         mapped_subcategory = ?, color_name = ?, retailer_classification = ?,
-                        size_guide_url = ?, image_url = ?, image_permitted = ?, is_synthetic_fixture = ?,
+                        size_guide_url = ?, image_url = ?,
+                        image_permitted = ?, is_synthetic_fixture = ?,
                         status = ?, source_provenance = ?, verified_at = ?, updated_at = ?
                     WHERE id = ?
                     """,
@@ -404,7 +495,9 @@ def import_catalog_products(
 
             seen_variant_ext_ids: set[str] = set()
             for var in prod.get("variants") or []:
-                ext_vid = str(var.get("external_variant_id") or var.get("size_label") or "default").strip()
+                ext_vid = str(
+                    var.get("external_variant_id") or var.get("size_label") or "default"
+                ).strip()
                 seen_variant_ext_ids.add(ext_vid)
                 size_label = str(var.get("size_label") or "Unknown").strip()
                 stock = str(var.get("stock_status") or "unknown").strip().lower()
@@ -420,7 +513,8 @@ def import_catalog_products(
                 var_verified = str(var.get("verified_at") or verified_at)
 
                 ex_var = conn.execute(
-                    "SELECT id FROM catalog_variants WHERE product_id = ? AND external_variant_id = ?",
+                    "SELECT id FROM catalog_variants WHERE product_id = ? AND external_variant_id "
+                    "= ?",
                     (product_id, ext_vid),
                 ).fetchone()
                 if ex_var:
@@ -431,14 +525,23 @@ def import_catalog_products(
                             price_excludes_delivery = ?, stock_status = ?, verified_at = ?
                         WHERE id = ?
                         """,
-                        (size_label, price_amount, currency, excludes_del, stock, var_verified, ex_var["id"]),
+                        (
+                            size_label,
+                            price_amount,
+                            currency,
+                            excludes_del,
+                            stock,
+                            var_verified,
+                            ex_var["id"],
+                        ),
                     )
                 else:
                     conn.execute(
                         """
                         INSERT INTO catalog_variants (
                             id, product_id, external_variant_id, size_label,
-                            price_amount, currency, price_excludes_delivery, stock_status, verified_at
+                            price_amount, currency, price_excludes_delivery,
+                            stock_status, verified_at
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
@@ -462,11 +565,17 @@ def import_catalog_products(
                 for ev in existing_vars:
                     if str(ev["external_variant_id"]) not in seen_variant_ext_ids:
                         conn.execute(
-                            "UPDATE catalog_variants SET stock_status = 'out_of_stock', verified_at = ? WHERE id = ?",
+                            "UPDATE catalog_variants SET stock_status = 'out_of_stock', "
+                            "verified_at = ? WHERE id = ?",
                             (now, ev["id"]),
                         )
 
-    return {"brand_id": brand_id, "inserted": inserted, "updated": updated, "import_mode": import_mode}
+    return {
+        "brand_id": brand_id,
+        "inserted": inserted,
+        "updated": updated,
+        "import_mode": import_mode,
+    }
 
 
 def set_catalog_product_status(
@@ -520,7 +629,8 @@ def match_catalog_products_to_gap(
         return {
             "status": "no_purchase_needed",
             "message": (
-                "Your wardrobe already has balanced core coverage — WARDIQ will not recommend buying "
+                "Your wardrobe already has balanced core coverage — WARDIQ will not recommend "
+                "buying "
                 "new items without a genuine wardrobe need."
             ),
             "target_category": None,
@@ -562,7 +672,6 @@ def match_catalog_products_to_gap(
 
     available_items = [it for it in items if it.get("availability", "available") == "available"]
     existing_same_cat = [it for it in available_items if it["category"] == target_cat]
-    complementary_items = [it for it in available_items if it["category"] != target_cat][:4]
 
     matched: list[dict[str, Any]] = []
     filtered_reasons: list[str] = []
@@ -577,13 +686,17 @@ def match_catalog_products_to_gap(
             continue
 
         if not _matches_shopping_preference(prod["retailer_classification"], shop_pref):
-            filtered_reasons.append(f"{prod['title']}: retailer classification '{prod['retailer_classification']}' filtered by preference '{shop_pref}'")
+            filtered_reasons.append(
+                f"{prod['title']}: retailer classification '{prod['retailer_classification']}' "
+                f"filtered by preference '{shop_pref}'"
+            )
             continue
 
         variants = variants_by_prod.get(prod["id"], [])
         eligible_variants: list[dict[str, Any]] = []
         for v in variants:
-            # Never infer in_stock from size labels alone — require explicit stock_status == 'in_stock'
+            # Never infer in_stock from size labels alone — require explicit stock_status ==
+            # 'in_stock'
             if v["stock_status"] != "in_stock":
                 continue
             # Enforce variant-level freshness (not just parent product timestamp!)
@@ -594,7 +707,11 @@ def match_catalog_products_to_gap(
                 continue
             # If user set an EGP budget, strictly require known EGP currency and price <= budget
             if max_budget is not None:
-                if v["currency"] != "EGP" or v["price_amount"] is None or float(v["price_amount"]) > float(max_budget):
+                if (
+                    v["currency"] != "EGP"
+                    or v["price_amount"] is None
+                    or float(v["price_amount"]) > float(max_budget)
+                ):
                     continue
             # Size filter if user specified size for this category
             if desired_size and v["size_label"].strip().lower() != desired_size.lower():
@@ -602,7 +719,9 @@ def match_catalog_products_to_gap(
             eligible_variants.append(v)
 
         if not eligible_variants:
-            filtered_reasons.append(f"{prod['title']}: no fresh in-stock variant matching size/EGP budget")
+            filtered_reasons.append(
+                f"{prod['title']}: no fresh in-stock variant matching size/EGP budget"
+            )
             continue
 
         best_var = eligible_variants[0]
@@ -613,8 +732,10 @@ def match_catalog_products_to_gap(
         redundancy_pen = 0.15 if col_lower in same_cat_colors else 0.0
         score = round(0.75 + color_bonus - redundancy_pen, 4)
 
-        # Only cite owned items that belong to a structurally valid complementary category for `target_cat`,
-        # and explicitly disclose that this is preliminary category/color filtering (never fabricated ML pairing).
+        # Only cite owned items that belong to a structurally valid complementary category for
+        # `target_cat`,
+        # and explicitly disclose that this is preliminary category/color filtering (never
+        # fabricated ML pairing).
         from wardiq.compatibility.candidate_generator import load_candidate_rules
 
         valid_partner_cats = {
@@ -622,7 +743,17 @@ def match_catalog_products_to_gap(
             for p in load_candidate_rules().get("relevant_category_pairs", [])
             if len(p) == 2 and target_cat in p
         }
-        neutral_colors = {"black", "white", "gray", "grey", "navy", "beige", "cream", "charcoal", "off-white"}
+        neutral_colors = {
+            "black",
+            "white",
+            "gray",
+            "grey",
+            "navy",
+            "beige",
+            "cream",
+            "charcoal",
+            "off-white",
+        }
         partner_candidates = [
             it
             for it in available_items
@@ -634,7 +765,12 @@ def match_catalog_products_to_gap(
         ]
         supporting = (
             [
-                {"id": it["id"], "name": it["name"], "category": it["category"], "color": it["dominant_color_name"]}
+                {
+                    "id": it["id"],
+                    "name": it["name"],
+                    "category": it["category"],
+                    "color": it["dominant_color_name"],
+                }
                 for it in partner_candidates[:3]
             ]
             if col_lower != "unknown"
@@ -648,8 +784,10 @@ def match_catalog_products_to_gap(
         )
         why = (
             f"Preliminary category & color match for your {primary_need['label']} need "
-            f"(+{primary_need['exact_structural_gain']:,} exact structural combinations) in {prod['color_name']} · "
-            f"{price_str} · Size {best_var['size_label']} in stock (verified {str(best_var['verified_at'])[:10]})."
+            f"(+{primary_need['exact_structural_gain']:,} exact structural combinations) in "
+            f"{prod['color_name']} · "
+            f"{price_str} · Size {best_var['size_label']} in stock (verified "
+            f"{str(best_var['verified_at'])[:10]})."
         )
 
         matched.append(
@@ -670,8 +808,10 @@ def match_catalog_products_to_gap(
                 "source_provenance": prod["source_provenance"],
                 "evaluation_mode": "preliminary_category_and_color_filter",
                 "evaluation_note": (
-                    "Matched via preliminary category, neutral-color, budget, size, and freshness filters only; "
-                    "no trained visual compatibility scoring has been run on external product photos."
+                    "Matched via preliminary category, neutral-color, budget, size, and freshness "
+                    "filters only; "
+                    "no trained visual compatibility scoring has been run on external product "
+                    "photos."
                 ),
                 "matched_variant": {
                     "size_label": best_var["size_label"],
@@ -692,18 +832,26 @@ def match_catalog_products_to_gap(
     if not matched:
         if stats["approved_brands"] == 0:
             msg = (
-                "No independent Egyptian brand feeds are currently active — candidate brands are registered "
-                "as pending_review until feed and content permissions are approved by an administrator."
+                "No independent Egyptian brand feeds are currently active — candidate brands are "
+                "registered "
+                "as pending_review until feed and content permissions are approved by an "
+                "administrator."
             )
         else:
             msg = (
-                f"No active in-stock {primary_need['label']} offers matched your budget, size, and shopping preferences."
+                f"No active in-stock {primary_need['label']} offers matched your budget, size, "
+                "and shopping preferences."
             )
     else:
-        msg = f"Found {min(len(matched), limit)} verified catalog match(es) for your {primary_need['label']} need."
+        msg = (
+            f"Found {min(len(matched), limit)} verified catalog match(es) for your "
+            f"{primary_need['label']} need."
+        )
 
     return {
-        "status": "matched" if matched else ("catalog_inactive" if stats["approved_brands"] == 0 else "no_matching_offers"),
+        "status": "matched"
+        if matched
+        else ("catalog_inactive" if stats["approved_brands"] == 0 else "no_matching_offers"),
         "message": msg,
         "target_category": target_cat,
         "matches": matched[:limit],
@@ -714,11 +862,18 @@ def match_catalog_products_to_gap(
 
 def _catalog_stats(db: StudioDatabase) -> dict[str, int]:
     with db.connect() as conn:
-        approved = conn.execute("SELECT COUNT(*) FROM catalog_brands WHERE status = 'approved'").fetchone()[0]
-        pending = conn.execute("SELECT COUNT(*) FROM catalog_brands WHERE status = 'pending_review'").fetchone()[0]
-        inactive = conn.execute("SELECT COUNT(*) FROM catalog_brands WHERE status = 'inactive'").fetchone()[0]
+        approved = conn.execute(
+            "SELECT COUNT(*) FROM catalog_brands WHERE status = 'approved'"
+        ).fetchone()[0]
+        pending = conn.execute(
+            "SELECT COUNT(*) FROM catalog_brands WHERE status = 'pending_review'"
+        ).fetchone()[0]
+        inactive = conn.execute(
+            "SELECT COUNT(*) FROM catalog_brands WHERE status = 'inactive'"
+        ).fetchone()[0]
         active_prods = conn.execute(
-            "SELECT COUNT(*) FROM catalog_products WHERE status = 'active' AND is_synthetic_fixture = 0"
+            "SELECT COUNT(*) FROM catalog_products WHERE status = 'active' AND "
+            "is_synthetic_fixture = 0"
         ).fetchone()[0]
     return {
         "approved_brands": int(approved),

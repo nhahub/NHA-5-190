@@ -55,7 +55,8 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
             email_display TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-            account_kind TEXT NOT NULL DEFAULT 'registered' CHECK (account_kind IN ('registered', 'demo', 'legacy_archive')),
+            account_kind TEXT NOT NULL DEFAULT 'registered'
+                CHECK (account_kind IN ('registered', 'demo', 'legacy_archive')),
             status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
             disabled_reason TEXT,
             disabled_at TEXT,
@@ -164,7 +165,9 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
             admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
             target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             action TEXT NOT NULL CHECK (
-                action IN ('disable_account', 'reactivate_account', 'password_reset_cli', 'promote_admin')
+                action IN (
+                    'disable_account', 'reactivate_account', 'password_reset_cli', 'promote_admin'
+                )
             ),
             reason TEXT NOT NULL,
             occurred_at TEXT NOT NULL
@@ -207,7 +210,10 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
                     role, account_kind, status, disabled_reason, disabled_at,
                     default_occasion, preferred_occasions_json, style_preferences_json,
                     demo_template_id, expires_at, created_at, updated_at, last_login_at
-                ) VALUES (?, ?, ?, ?, ?, 'user', 'legacy_archive', 'disabled', ?, ?, ?, '["smart_casual","casual"]', '[]', ?, NULL, ?, ?, NULL)
+                ) VALUES (
+                    ?, ?, ?, ?, ?, 'user', 'legacy_archive', 'disabled', ?, ?, ?,
+                    '["smart_casual","casual"]', '[]', ?, NULL, ?, ?, NULL
+                )
                 """,
                 (
                     legacy_user_id,
@@ -287,9 +293,13 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
                 migrated_events += 1
 
         # Preserve original tables under explicit legacy names instead of dropping them
-        if not _table_exists(conn, "legacy_v1_feedback_events") and _table_exists(conn, "feedback_events"):
+        if not _table_exists(conn, "legacy_v1_feedback_events") and _table_exists(
+            conn, "feedback_events"
+        ):
             conn.execute("ALTER TABLE feedback_events RENAME TO legacy_v1_feedback_events")
-        if not _table_exists(conn, "legacy_v1_wardrobe_items") and _table_exists(conn, "wardrobe_items"):
+        if not _table_exists(conn, "legacy_v1_wardrobe_items") and _table_exists(
+            conn, "wardrobe_items"
+        ):
             conn.execute("ALTER TABLE wardrobe_items RENAME TO legacy_v1_wardrobe_items")
         if not _table_exists(conn, "legacy_v1_profiles") and _table_exists(conn, "profiles"):
             conn.execute("ALTER TABLE profiles RENAME TO legacy_v1_profiles")
@@ -326,14 +336,17 @@ def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
     }
     added = 0
     if "onboarding_completed" not in user_cols:
-        # Existing users default to 1 so they are not interrupted; new registrations pass 0 explicitly.
+        # Existing users default to 1 so they are not interrupted; new registrations pass 0
+        # explicitly.
         conn.execute("ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1")
         added += 1
     if "avoided_colors_json" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN avoided_colors_json TEXT NOT NULL DEFAULT '[]'")
         added += 1
     if "season_tags_json" not in item_cols:
-        conn.execute("ALTER TABLE user_wardrobe_items ADD COLUMN season_tags_json TEXT NOT NULL DEFAULT '[]'")
+        conn.execute(
+            "ALTER TABLE user_wardrobe_items ADD COLUMN season_tags_json TEXT NOT NULL DEFAULT '[]'"
+        )
         added += 1
 
     conn.executescript(
@@ -359,7 +372,9 @@ def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def _migration_005_studio_v2_next(conn: sqlite3.Connection) -> dict[str, int]:
-    """Additive Studio v2 schema: recognition metadata, availability, history, dislike reasons, catalog, weather cache."""
+    """Additive Studio v2 schema: recognition metadata, availability, history, dislike reasons,
+    catalog, weather cache.
+    """
     user_cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(users)").fetchall()}
     item_cols = {
         str(row["name"])
@@ -427,7 +442,8 @@ def _migration_005_studio_v2_next(conn: sqlite3.Connection) -> dict[str, int]:
             name TEXT NOT NULL,
             domain TEXT NOT NULL UNIQUE,
             website_url TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review', 'approved', 'inactive')),
+            status TEXT NOT NULL DEFAULT 'pending_review'
+                CHECK (status IN ('pending_review', 'approved', 'inactive')),
             permission_basis TEXT NOT NULL DEFAULT 'unverified_pending_permission',
             notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,

@@ -1,4 +1,5 @@
-"""Reliable Studio v2 Wardrobe Gap Analysis (separate from frozen core `wardiq.personalization.gap_analysis`).
+"""Reliable Studio v2 Wardrobe Gap Analysis (separate from frozen core
+`wardiq.personalization.gap_analysis`).
 
 Solves the 250-candidate-cap saturation defect without modifying core ML:
 - Computes exact analytical structural combination counts over WARDIQ's core templates
@@ -14,12 +15,19 @@ Solves the 250-candidate-cap saturation defect without modifying core ML:
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from app.pipeline_adapter import CATEGORY_LABELS, WardiqPipelineAdapter
 from app.v2_candidate_coverage import _DEFAULT_TEMPLATES, exact_structural_combinations
 
-CORE_GAP_CATEGORIES: tuple[str, ...] = ("top", "bottom", "footwear", "outerwear", "one_piece", "bag")
+CORE_GAP_CATEGORIES: tuple[str, ...] = (
+    "top",
+    "bottom",
+    "footwear",
+    "outerwear",
+    "one_piece",
+    "bag",
+)
 REDUNDANCY_TARGET: dict[str, int] = {
     "top": 4,
     "bottom": 3,
@@ -58,7 +66,10 @@ def analyze_reliable_wardrobe_gaps(
             "wus_score": core_gap.wus_score,
             "wus_status": core_gap.wus_status,
             "wus_config_ref": core_gap.wus_config_ref,
-            "note": "Provisional starting-weight WUS from frozen core gap_analysis; structural counts above are exact.",
+            "note": (
+                "Provisional starting-weight WUS from frozen core gap_analysis; structural counts "
+                "above are exact."
+            ),
         }
     else:
         core_ref_wus = {
@@ -66,7 +77,8 @@ def analyze_reliable_wardrobe_gaps(
             "wus_status": "skipped_large_wardrobe",
             "wus_config_ref": None,
             "note": (
-                f"Core enumeration WUS reference skipped for {len(available_items)}-item wardrobe to avoid "
+                f"Core enumeration WUS reference skipped for {len(available_items)}-item wardrobe "
+                "to avoid "
                 "combinatorial explosion; exact analytical structural counts above are complete."
             ),
         }
@@ -78,7 +90,11 @@ def analyze_reliable_wardrobe_gaps(
         if it.get("dominant_color_name")
     )
     neutral_targets = ["Black", "Navy", "Charcoal", "Beige", "White", "Cream"]
-    recommended_colors = [c for c in neutral_targets if color_counts.get(c, 0) <= 1][:3] or ["Black", "Navy", "Beige"]
+    recommended_colors = [c for c in neutral_targets if color_counts.get(c, 0) <= 1][:3] or [
+        "Black",
+        "Navy",
+        "Beige",
+    ]
 
     # Subcategory distribution per category
     subcats_by_cat: dict[str, set[str]] = {}
@@ -108,20 +124,27 @@ def analyze_reliable_wardrobe_gaps(
         is_missing = existing == 0
         is_partial = 0 < existing < target
 
-        # If category is already at/above redundancy target and baseline is healthy, penalize heavily
+        # If category is already at/above redundancy target and baseline is healthy, penalize
+        # heavily
         if not is_missing and not is_partial:
             continue
 
-        # Special case: sparse wardrobe where 1 item alone won't unlock outfits yet (e.g., 0 footwear & 0 tops)
+        # Special case: sparse wardrobe where 1 item alone won't unlock outfits yet (e.g., 0
+        # footwear & 0 tops)
         if structural_gain == 0 and not is_missing:
             continue
 
-        # Normalized structural utility (log-scaled so huge wardrobes don't swamp missing-category urgency)
+        # Normalized structural utility (log-scaled so huge wardrobes don't swamp missing-category
+        # urgency)
         import math
 
-        structural_utility = math.log1p(structural_gain) / (1.0 + math.log1p(max(baseline_structural, 1)))
+        structural_utility = math.log1p(structural_gain) / (
+            1.0 + math.log1p(max(baseline_structural, 1))
+        )
         missing_bonus = 0.45 if is_missing else 0.15
-        need_score = round(max(0.0, missing_bonus + 0.55 * structural_utility - redundancy_penalty), 4)
+        need_score = round(
+            max(0.0, missing_bonus + 0.55 * structural_utility - redundancy_penalty), 4
+        )
 
         subcat_note = ""
         existing_subcats = sorted(subcats_by_cat.get(cat, set()))
@@ -135,8 +158,10 @@ def analyze_reliable_wardrobe_gaps(
         )
         if structural_gain > 0:
             reason += (
-                f" Exact analytical structural gain: +{structural_gain:,} valid template combinations "
-                f"({baseline_structural:,} → {projected_structural:,}; structural count, not compatibility-qualified)."
+                f" Exact analytical structural gain: +{structural_gain:,} valid template "
+                "combinations "
+                f"({baseline_structural:,} → {projected_structural:,}; structural count, not "
+                "compatibility-qualified)."
             )
         else:
             reason += " Foundational prerequisite before complete outfits can be assembled."
@@ -154,7 +179,8 @@ def analyze_reliable_wardrobe_gaps(
                 "exact_structural_baseline": baseline_structural,
                 "exact_structural_projected": projected_structural,
                 "exact_structural_gain": structural_gain,
-                "compatibility_qualified_gain": None,  # Explicitly null — never fabricated from capped pools
+                # Explicitly null — never fabricated from capped pools
+                "compatibility_qualified_gain": None,
                 "is_synthetic_candidate": True,
                 "recommended_colors": recommended_colors,
                 "reason": reason,
@@ -167,8 +193,10 @@ def analyze_reliable_wardrobe_gaps(
         outcome = "no_useful_addition"
         headline = "No useful addition needed right now"
         summary = (
-            f"All core categories meet redundancy targets across your {len(available_items)} available garments "
-            f"({baseline_structural:,} exact structural combinations). Buying another basic item would add redundancy "
+            f"All core categories meet redundancy targets across your {len(available_items)} "
+            "available garments "
+            f"({baseline_structural:,} exact structural combinations). Buying another basic item "
+            "would add redundancy "
             "rather than meaningful coverage."
         )
         primary_need = None
@@ -180,12 +208,18 @@ def analyze_reliable_wardrobe_gaps(
 
     coverage_disclosure = (
         f"Exact structural counts cover all {baseline_structural:,} template combinations across "
-        f"{len(available_items)} available garments ({unavailable_count} currently laundry/unavailable). "
+        f"{len(available_items)} available garments ({unavailable_count} currently "
+        "laundry/unavailable). "
         + (
-            f"Core compatibility scoring evaluates a bounded pool of up to {candidate_pool_cap} candidates, "
-            "so compatibility-qualified gain is preserved as null rather than subtracting capped totals."
+            f"Core compatibility scoring evaluates a bounded pool of up to {candidate_pool_cap} "
+            "candidates, "
+            "so compatibility-qualified gain is preserved as null rather than subtracting capped "
+            "totals."
             if is_truncated_in_core_pool
-            else f"Core candidate pool ({baseline_structural} <= {candidate_pool_cap}) is not truncated."
+            else (
+                f"Core candidate pool ({baseline_structural} <= {candidate_pool_cap}) "
+                "is not truncated."
+            )
         )
     )
 

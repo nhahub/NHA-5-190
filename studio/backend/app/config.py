@@ -137,9 +137,13 @@ def load_security_settings() -> SecuritySettings:
         session_secret=os.environ.get("WARDIQ_STUDIO_SESSION_SECRET", "").strip() or None,
         cookie_secure=_parse_bool(os.environ.get("WARDIQ_STUDIO_COOKIE_SECURE"), False),
         cookie_samesite=samesite,
-        session_ttl_hours=_parse_int(os.environ.get("WARDIQ_STUDIO_SESSION_TTL_HOURS"), 168, minimum=1),
+        session_ttl_hours=_parse_int(
+            os.environ.get("WARDIQ_STUDIO_SESSION_TTL_HOURS"), 168, minimum=1
+        ),
         demo_ttl_hours=_parse_int(os.environ.get("WARDIQ_STUDIO_DEMO_TTL_HOURS"), 6, minimum=1),
-        login_rate_limit_max=_parse_int(os.environ.get("WARDIQ_STUDIO_LOGIN_RATE_LIMIT_MAX"), 5, minimum=1),
+        login_rate_limit_max=_parse_int(
+            os.environ.get("WARDIQ_STUDIO_LOGIN_RATE_LIMIT_MAX"), 5, minimum=1
+        ),
         login_rate_limit_window_seconds=_parse_int(
             os.environ.get("WARDIQ_STUDIO_LOGIN_RATE_LIMIT_WINDOW_SECONDS"), 300, minimum=10
         ),
@@ -161,25 +165,100 @@ MAX_WARDROBE_ITEMS_PER_USER = 80
 
 # Canonical WARDIQ M1/M3 taxonomy categories (core template-active categories listed first)
 WARDIQ_CATEGORIES: list[dict[str, object]] = [
-    {"id": "top", "label": "Top", "template_active": True, "description": "Shirts, blouses, t-shirts, sweaters, knitwear"},
-    {"id": "bottom", "label": "Bottom", "template_active": True, "description": "Trousers, jeans, chinos, shorts, skirts"},
-    {"id": "footwear", "label": "Footwear", "template_active": True, "description": "Sneakers, loafers, boots, sandals, heels"},
-    {"id": "outerwear", "label": "Outerwear", "template_active": True, "description": "Jackets, coats, blazers, trenches, vests"},
-    {"id": "one_piece", "label": "One-Piece / Dress", "template_active": True, "description": "Dresses, jumpsuits, single-piece silhouettes"},
-    {"id": "bag", "label": "Bag", "template_active": True, "description": "Totes, crossbody bags, shoulder bags, clutches"},
-    {"id": "headwear", "label": "Headwear", "template_active": False, "description": "Hats, caps, headbands"},
-    {"id": "eyewear", "label": "Eyewear", "template_active": False, "description": "Glasses and sunglasses"},
-    {"id": "scarf", "label": "Scarf", "template_active": False, "description": "Scarves and neck wraps"},
-    {"id": "jewellery", "label": "Jewellery", "template_active": False, "description": "Watches, necklaces, bracelets, earrings"},
-    {"id": "accessory_other", "label": "Other Accessory", "template_active": False, "description": "Belts, ties, gloves, other accessories"},
+    {
+        "id": "top",
+        "label": "Top",
+        "template_active": True,
+        "description": "Shirts, blouses, t-shirts, sweaters, knitwear",
+    },
+    {
+        "id": "bottom",
+        "label": "Bottom",
+        "template_active": True,
+        "description": "Trousers, jeans, chinos, shorts, skirts",
+    },
+    {
+        "id": "footwear",
+        "label": "Footwear",
+        "template_active": True,
+        "description": "Sneakers, loafers, boots, sandals, heels",
+    },
+    {
+        "id": "outerwear",
+        "label": "Outerwear",
+        "template_active": True,
+        "description": "Jackets, coats, blazers, trenches, vests",
+    },
+    {
+        "id": "one_piece",
+        "label": "One-Piece / Dress",
+        "template_active": True,
+        "description": "Dresses, jumpsuits, single-piece silhouettes",
+    },
+    {
+        "id": "bag",
+        "label": "Bag",
+        "template_active": True,
+        "description": "Totes, crossbody bags, shoulder bags, clutches",
+    },
+    {
+        "id": "headwear",
+        "label": "Headwear",
+        "template_active": False,
+        "description": "Hats, caps, headbands",
+    },
+    {
+        "id": "eyewear",
+        "label": "Eyewear",
+        "template_active": False,
+        "description": "Glasses and sunglasses",
+    },
+    {
+        "id": "scarf",
+        "label": "Scarf",
+        "template_active": False,
+        "description": "Scarves and neck wraps",
+    },
+    {
+        "id": "jewellery",
+        "label": "Jewellery",
+        "template_active": False,
+        "description": "Watches, necklaces, bracelets, earrings",
+    },
+    {
+        "id": "accessory_other",
+        "label": "Other Accessory",
+        "template_active": False,
+        "description": "Belts, ties, gloves, other accessories",
+    },
 ]
 VALID_CATEGORY_IDS = {str(c["id"]) for c in WARDIQ_CATEGORIES}
 
 OCCASIONS: list[dict[str, str]] = [
-    {"id": "casual", "label": "Casual", "description": "Relaxed everyday comfort, denim, knits, and sneakers"},
-    {"id": "smart_casual", "label": "Smart Casual", "description": "Polished day-to-studio styling with crisp shirts, tailored layers, or loafers"},
-    {"id": "work_formal", "label": "Work / Tailored", "description": "Structured silhouettes, refined neutrals, trousers, blouses, and sleek coats"},
-    {"id": "evening", "label": "Evening Out", "description": "Elevated dresses, statement bags, tailored outerwear, and dress footwear"},
+    {
+        "id": "casual",
+        "label": "Casual",
+        "description": "Relaxed everyday comfort, denim, knits, and sneakers",
+    },
+    {
+        "id": "smart_casual",
+        "label": "Smart Casual",
+        "description": (
+            "Polished day-to-studio styling with crisp shirts, tailored layers, or loafers"
+        ),
+    },
+    {
+        "id": "work_formal",
+        "label": "Work / Tailored",
+        "description": (
+            "Structured silhouettes, refined neutrals, trousers, blouses, and sleek coats"
+        ),
+    },
+    {
+        "id": "evening",
+        "label": "Evening Out",
+        "description": "Elevated dresses, statement bags, tailored outerwear, and dress footwear",
+    },
 ]
 VALID_OCCASION_IDS = {o["id"] for o in OCCASIONS}
 
@@ -194,10 +273,26 @@ STYLE_TAG_OPTIONS: list[str] = [
 ]
 
 WEATHER_CONDITIONS: list[dict[str, str]] = [
-    {"id": "warm", "label": "Warm", "description": "Hot or sunny weather — breathable, light layers"},
-    {"id": "mild", "label": "Mild", "description": "Comfortable spring/autumn temperatures — versatile everyday pieces"},
-    {"id": "cool", "label": "Cool", "description": "Crisp or cold weather — knits, coats, and heavier layers"},
-    {"id": "rainy", "label": "Rainy", "description": "Wet weather — outerwear and practical closed footwear"},
+    {
+        "id": "warm",
+        "label": "Warm",
+        "description": "Hot or sunny weather — breathable, light layers",
+    },
+    {
+        "id": "mild",
+        "label": "Mild",
+        "description": "Comfortable spring/autumn temperatures — versatile everyday pieces",
+    },
+    {
+        "id": "cool",
+        "label": "Cool",
+        "description": "Crisp or cold weather — knits, coats, and heavier layers",
+    },
+    {
+        "id": "rainy",
+        "label": "Rainy",
+        "description": "Wet weather — outerwear and practical closed footwear",
+    },
 ]
 VALID_WEATHER_IDS = {w["id"] for w in WEATHER_CONDITIONS}
 
@@ -299,7 +394,8 @@ SUBCATEGORY_BY_ID: dict[str, dict[str, str]] = {s["id"]: s for s in SUBCATEGORY_
 SUBCATEGORY_TO_CATEGORY: dict[str, str] = {s["id"]: s["category"] for s in SUBCATEGORY_OPTIONS}
 VALID_SUBCATEGORY_IDS: set[str] = set(SUBCATEGORY_BY_ID.keys())
 
-# Curated local sample-garment gallery (always routed through normal upload screening & manual category confirmation)
+# Curated local sample-garment gallery (always routed through normal upload screening & manual
+# category confirmation)
 DEMO_UPLOAD_SAMPLES: list[dict[str, str]] = [
     {
         "id": "sample_camel_coat",

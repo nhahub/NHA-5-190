@@ -121,6 +121,7 @@ export function UnifiedOutfitStudio({
   // Compute canonical state key for validating replacement responses and applications
   const computeReplaceStateKey = (
     occ: string,
+    weather: string,
     outfit: RankedOutfitResponse | null,
     targetId: string | null,
     locked: string[],
@@ -128,6 +129,7 @@ export function UnifiedOutfitStudio({
   ): string =>
     JSON.stringify({
       occ,
+      weather,
       oid: outfit?.outfit_id ?? "",
       pids: outfit ? outfit.pieces.map((p) => p.id) : [],
       target: targetId ?? "",
@@ -138,6 +140,7 @@ export function UnifiedOutfitStudio({
   const liveStateKeyRef = useRef("");
   liveStateKeyRef.current = computeReplaceStateKey(
     occasion,
+    selectedWeather,
     currentOutfit,
     replacingItemId,
     lockedIds,
@@ -244,6 +247,7 @@ export function UnifiedOutfitStudio({
     try {
       const res = await api.generateControlledOutfit({
         occasion,
+        weather: selectedWeather || null,
         locked_item_ids: useLocked,
         excluded_item_ids: useExcluded,
         shown_outfit_ids: useShown,
@@ -302,11 +306,13 @@ export function UnifiedOutfitStudio({
   };
 
   const handleResetViewedHistory = async () => {
+    const op = genOpRef.current;
     try {
       await api.clearShownHistory(occasion);
     } catch {
       // Non-fatal if mocked endpoint is absent
     }
+    if (op !== genOpRef.current) return;
     setSeenIds([]);
     void handleControlledGenerate({ shown: [], previousId: null, pushHistory: false });
   };
@@ -335,6 +341,7 @@ export function UnifiedOutfitStudio({
     const reqSeq = ++replaceOpRef.current;
     const expectedKey = computeReplaceStateKey(
       occasion,
+      selectedWeather,
       currentOutfit,
       itemId,
       lockedIds,
@@ -351,6 +358,7 @@ export function UnifiedOutfitStudio({
     try {
       const res = await api.replaceOutfitPiece({
         occasion,
+        weather: selectedWeather || null,
         current_outfit_item_ids: currentOutfit.pieces.map((p) => p.id),
         replace_item_id: itemId,
         locked_item_ids: lockedIds,
@@ -475,6 +483,12 @@ export function UnifiedOutfitStudio({
               <Sparkles size={12} /> Outfit Studio
             </span>
             <span className="badge badge-demo">{occasionLabel}</span>
+            {selectedWeather && (
+              <span className="badge badge-wardiq">
+                {weatherIcon(selectedWeather)}
+                {weatherOptions.find((w) => w.id === selectedWeather)?.label ?? selectedWeather} weather
+              </span>
+            )}
             {wearSummary && wearSummary.total_logs > 0 && (
               <span className="badge badge-waiting tabular">
                 {wearSummary.total_logs} logged · {wearSummary.never_worn_count} unworn items
@@ -629,9 +643,9 @@ export function UnifiedOutfitStudio({
                   todayMeta?.reason ||
                   `Selected outfit for ${occasionLabel}`}
               </strong>
-              {todayMeta?.weather_note && (
+              {(controlledMeta?.weather_note || todayMeta?.weather_note) && (
                 <div style={{ fontSize: 12.5, color: "var(--ink-muted)", marginTop: 3 }}>
-                  {todayMeta.weather_note}
+                  {controlledMeta?.weather_note || todayMeta?.weather_note}
                 </div>
               )}
             </div>
@@ -730,6 +744,11 @@ export function UnifiedOutfitStudio({
               <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>
                 Same-role replacement options (all other pieces stay fixed)
               </div>
+              {replaceResult?.weather_note && (
+                <div style={{ fontSize: 12, color: "var(--ink-muted)", marginBottom: 8 }}>
+                  {replaceResult.weather_note}
+                </div>
+              )}
               {replaceLoading ? (
                 <div style={{ fontSize: 12.5, color: "var(--ink-muted)" }}>
                   Ranking valid replacements…

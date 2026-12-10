@@ -148,7 +148,8 @@ class ClipGarmentDetector:
         if self._loaded:
             return self._model is not None
         return _discover_local_clip_snapshot() is not None or (
-            os.environ.get("WARDIQ_CLIP_ALLOW_DOWNLOAD", "true").strip().lower() in {"1", "true", "yes"}
+            os.environ.get("WARDIQ_CLIP_ALLOW_DOWNLOAD", "true").strip().lower()
+            in {"1", "true", "yes"}
         )
 
     @property
@@ -172,11 +173,15 @@ class ClipGarmentDetector:
 
                 local_snap = _discover_local_clip_snapshot()
                 if local_snap is not None:
-                    processor = CLIPProcessor.from_pretrained(str(local_snap), local_files_only=True)
+                    processor = CLIPProcessor.from_pretrained(
+                        str(local_snap), local_files_only=True
+                    )
                     model = CLIPModel.from_pretrained(str(local_snap), local_files_only=True)
                     self._source_description = f"local_cache:{local_snap.name[:12]}"
                 else:
-                    allow_dl = os.environ.get("WARDIQ_CLIP_ALLOW_DOWNLOAD", "true").strip().lower() in {
+                    allow_dl = os.environ.get(
+                        "WARDIQ_CLIP_ALLOW_DOWNLOAD", "true"
+                    ).strip().lower() in {
                         "1",
                         "true",
                         "yes",
@@ -189,7 +194,9 @@ class ClipGarmentDetector:
                     model = CLIPModel.from_pretrained(
                         PINNED_CLIP_MODEL_ID, revision=PINNED_CLIP_REVISION
                     )
-                    self._source_description = f"hf:{PINNED_CLIP_MODEL_ID}@{PINNED_CLIP_REVISION[:12]}"
+                    self._source_description = (
+                        f"hf:{PINNED_CLIP_MODEL_ID}@{PINNED_CLIP_REVISION[:12]}"
+                    )
 
                 model.eval()
                 all_prompts = list(GARMENT_PROMPTS) + list(NON_GARMENT_PROMPTS)

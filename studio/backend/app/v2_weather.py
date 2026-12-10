@@ -1,8 +1,11 @@
-"""Optional, feature-flagged Studio v2 Weather Provider Interface with SQLite caching & manual fallback.
+"""Optional, feature-flagged Studio v2 Weather Provider Interface with SQLite caching & manual
+fallback.
 
-- Disabled by default (`WARDIQ_STUDIO_V2_LIVE_WEATHER=false`); manual weather override is always available.
+- Disabled by default (`WARDIQ_STUDIO_V2_LIVE_WEATHER=false`); manual weather override is always
+  available.
 - Explicit city selection only (never requests geolocation on initial page load).
-- Caches responses with city, provider, units, timezone, and timestamps; gracefully handles timeouts,
+- Caches responses with city, provider, units, timezone, and timestamps; gracefully handles
+  timeouts,
   stale forecasts, and unsupported trip dates.
 - Never derives warmth or waterproofing from garment appearance.
 """
@@ -20,9 +23,19 @@ from app.security import parse_utc_iso, utc_now, utc_now_iso
 
 SUPPORTED_EGYPT_CITIES: dict[str, dict[str, Any]] = {
     "cairo": {"label": "Cairo, EG", "lat": 30.0444, "lon": 31.2357, "timezone": "Africa/Cairo"},
-    "alexandria": {"label": "Alexandria, EG", "lat": 31.2001, "lon": 29.9187, "timezone": "Africa/Cairo"},
+    "alexandria": {
+        "label": "Alexandria, EG",
+        "lat": 31.2001,
+        "lon": 29.9187,
+        "timezone": "Africa/Cairo",
+    },
     "giza": {"label": "Giza, EG", "lat": 30.0131, "lon": 31.2089, "timezone": "Africa/Cairo"},
-    "sharm_el_sheikh": {"label": "Sharm El-Sheikh, EG", "lat": 27.9158, "lon": 34.3299, "timezone": "Africa/Cairo"},
+    "sharm_el_sheikh": {
+        "label": "Sharm El-Sheikh, EG",
+        "lat": 27.9158,
+        "lon": 34.3299,
+        "timezone": "Africa/Cairo",
+    },
     "luxor": {"label": "Luxor, EG", "lat": 25.6872, "lon": 32.6396, "timezone": "Africa/Cairo"},
 }
 
@@ -120,7 +133,8 @@ def resolve_weather(
             expires_at=None,
             is_stale=False,
             note=(
-                "Live weather provider is disabled by feature flag (WARDIQ_STUDIO_V2_LIVE_WEATHER=false). "
+                "Live weather provider is disabled by feature flag "
+                "(WARDIQ_STUDIO_V2_LIVE_WEATHER=false). "
                 "Use the manual weather selector instead."
                 if not live_enabled
                 else "Select a city or choose a manual weather condition."
@@ -141,7 +155,10 @@ def resolve_weather(
             fetched_at=None,
             expires_at=None,
             is_stale=False,
-            note=f"City '{city}' is not in the configured city list. Please choose a manual weather condition.",
+            note=(
+                f"City '{city}' is not in the configured city list. "
+                "Please choose a manual weather condition."
+            ),
         )
 
     if days_ahead < 0 or days_ahead > 7:
@@ -157,14 +174,19 @@ def resolve_weather(
             fetched_at=None,
             expires_at=None,
             is_stale=False,
-            note="Trip date is outside the 7-day forecast window; choose a manual weather condition instead.",
+            note=(
+                "Trip date is outside the 7-day forecast window; "
+                "choose a manual weather condition instead."
+            ),
         )
 
     cache_key = f"{city_key}:d{days_ahead}"
     now = utc_now()
     cached_row: dict[str, Any] | None = None
     with db.connect() as conn:
-        row = conn.execute("SELECT * FROM weather_cache WHERE cache_key = ?", (cache_key,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM weather_cache WHERE cache_key = ?", (cache_key,)
+        ).fetchone()
         if row:
             cached_row = dict(row)
 
@@ -181,7 +203,10 @@ def resolve_weather(
             fetched_at=cached_row["fetched_at"],
             expires_at=cached_row["expires_at"],
             is_stale=False,
-            note=f"Cached forecast for {SUPPORTED_EGYPT_CITIES[city_key]['label']} (manual override always available).",
+            note=(
+                f"Cached forecast for {SUPPORTED_EGYPT_CITIES[city_key]['label']} "
+                "(manual override always available)."
+            ),
         )
 
     if provider is None:
@@ -197,7 +222,10 @@ def resolve_weather(
             fetched_at=cached_row["fetched_at"] if cached_row else None,
             expires_at=cached_row["expires_at"] if cached_row else None,
             is_stale=bool(cached_row),
-            note="No approved live weather provider is configured; falling back cleanly to manual selection.",
+            note=(
+                "No approved live weather provider is configured; "
+                "falling back cleanly to manual selection."
+            ),
         )
 
     try:
@@ -212,7 +240,8 @@ def resolve_weather(
             conn.execute(
                 """
                 INSERT INTO weather_cache (
-                    cache_key, city, provider, units, timezone, condition_id, temp_c, payload_json, fetched_at, expires_at
+                    cache_key, city, provider, units, timezone,
+                    condition_id, temp_c, payload_json, fetched_at, expires_at
                 ) VALUES (?, ?, ?, 'celsius', ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(cache_key) DO UPDATE SET
                     provider = excluded.provider,
@@ -222,7 +251,17 @@ def resolve_weather(
                     fetched_at = excluded.fetched_at,
                     expires_at = excluded.expires_at
                 """,
-                (cache_key, city_key, provider.provider_name, tz, cond, temp_c, json.dumps(raw), fetched_at, expires_at),
+                (
+                    cache_key,
+                    city_key,
+                    provider.provider_name,
+                    tz,
+                    cond,
+                    temp_c,
+                    json.dumps(raw),
+                    fetched_at,
+                    expires_at,
+                ),
             )
         return WeatherForecastResult(
             mode="live_fresh",
@@ -236,7 +275,10 @@ def resolve_weather(
             fetched_at=fetched_at,
             expires_at=expires_at,
             is_stale=False,
-            note=f"Live forecast fetched for {SUPPORTED_EGYPT_CITIES[city_key]['label']} ({temp_c:.1f}°C).",
+            note=(
+                f"Live forecast fetched for {SUPPORTED_EGYPT_CITIES[city_key]['label']} "
+                f"({temp_c:.1f}°C)."
+            ),
         )
     except Exception:
         return WeatherForecastResult(
@@ -251,5 +293,8 @@ def resolve_weather(
             fetched_at=cached_row["fetched_at"] if cached_row else None,
             expires_at=cached_row["expires_at"] if cached_row else None,
             is_stale=bool(cached_row),
-            note="Weather provider timed out or failed; stale cache preserved transparently. Use manual weather selector.",
+            note=(
+                "Weather provider timed out or failed; stale cache preserved transparently. "
+                "Use manual weather selector."
+            ),
         )

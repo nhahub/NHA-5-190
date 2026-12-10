@@ -45,7 +45,8 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
     if size_bytes > MAX_UPLOAD_BYTES:
         max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         raise PhotoValidationError(
-            f"Photo is too large ({size_bytes / (1024 * 1024):.1f} MB). Maximum supported size is {max_mb} MB."
+            f"Photo is too large ({size_bytes / (1024 * 1024):.1f} MB). Maximum supported size is "
+            f"{max_mb} MB."
         )
 
     with warnings.catch_warnings():
@@ -55,22 +56,31 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
                 fmt = (source.format or "").upper()
                 if fmt not in ALLOWED_IMAGE_FORMATS:
                     raise PhotoValidationError(
-                        f"Unsupported image format '{fmt or 'unknown'}'. Please upload a JPEG, PNG, or WebP garment photo."
+                        f"Unsupported image format '{fmt or 'unknown'}'. Please upload a JPEG, "
+                        "PNG, or WebP garment photo."
                     )
 
                 width, height = source.size
                 if width < MIN_IMAGE_WIDTH or height < MIN_IMAGE_HEIGHT:
                     raise PhotoValidationError(
-                        f"Photo dimensions ({width}×{height}px) are too small. Use at least {MIN_IMAGE_WIDTH}×{MIN_IMAGE_HEIGHT}px."
+                        f"Photo dimensions ({width}×{height}px) are too small. Use at least "
+                        f"{MIN_IMAGE_WIDTH}×{MIN_IMAGE_HEIGHT}px."
                     )
-                if width > MAX_IMAGE_WIDTH or height > MAX_IMAGE_HEIGHT or width * height > MAX_IMAGE_PIXELS:
+                if (
+                    width > MAX_IMAGE_WIDTH
+                    or height > MAX_IMAGE_HEIGHT
+                    or width * height > MAX_IMAGE_PIXELS
+                ):
                     raise PhotoValidationError(
-                        f"Photo dimensions ({width}×{height}px) exceed the supported limit ({MAX_IMAGE_WIDTH}×{MAX_IMAGE_HEIGHT}px, max 25 MP)."
+                        f"Photo dimensions ({width}×{height}px) exceed the supported limit "
+                        f"({MAX_IMAGE_WIDTH}×{MAX_IMAGE_HEIGHT}px, max 25 MP)."
                     )
 
                 source.load()
                 oriented = ImageOps.exif_transpose(source)
-                if oriented.mode in ("RGBA", "LA") or (oriented.mode == "P" and "transparency" in oriented.info):
+                if oriented.mode in ("RGBA", "LA") or (
+                    oriented.mode == "P" and "transparency" in oriented.info
+                ):
                     rgba = oriented.convert("RGBA")
                     canvas = Image.new("RGBA", rgba.size, (246, 245, 240, 255))
                     canvas.alpha_composite(rgba)
@@ -88,9 +98,15 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
                 )
         except PhotoValidationError:
             raise
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        except (
+            UnidentifiedImageError,
+            OSError,
+            Image.DecompressionBombError,
+            Image.DecompressionBombWarning,
+        ) as exc:
             raise PhotoValidationError(
-                "Could not decode this file as a valid JPEG, PNG, or WebP image. Please choose a different garment photo."
+                "Could not decode this file as a valid JPEG, PNG, or WebP image. Please choose a "
+                "different garment photo."
             ) from exc
 
 
@@ -175,7 +191,14 @@ def name_lab_color(L: float, a: float, b: float) -> str:
 def pick_primary_garment_swatch(swatches: list[dict[str, Any]]) -> dict[str, Any]:
     """Select the primary garment swatch while avoiding studio-white background dominance."""
     if not swatches:
-        return {"L": 50.0, "a": 0.0, "b": 0.0, "proportion": 1.0, "hex": "#777777", "name": "Neutral"}
+        return {
+            "L": 50.0,
+            "a": 0.0,
+            "b": 0.0,
+            "proportion": 1.0,
+            "hex": "#777777",
+            "name": "Neutral",
+        }
 
     non_studio_bg = [
         sw for sw in swatches if not (sw["L"] >= 93.5 and math.hypot(sw["a"], sw["b"]) < 5.0)

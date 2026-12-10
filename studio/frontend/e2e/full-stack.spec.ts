@@ -432,30 +432,43 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await ctx.close();
   });
 
-  test("6. Studio v2 real-ML journey: unified lock, replace, undo, exclude, availability, Style-this-new-piece, pagination & budget preferences", async ({
+  test("6. Studio v2 real-ML journey: unified weather, lock, replace, undo, exclude, availability, Style-this-new-piece, pagination, mobile layout & budget preferences", async ({
     browser,
   }) => {
-    const ctx = await browser.newContext();
+    const shotsDir = ensureScreenshotDir();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
-
     // Start isolated Nadia demo (rich multi-category wardrobe with 13 garments)
     await page.goto(server.baseUrl);
     await page.getByRole("button", { name: /Nadia · Minimalist/i }).click();
     await expect(page.getByText("Isolated Demo Session")).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole("heading", { name: /Ranked Outfits for Nadia/i })).toBeVisible({ timeout: 30_000 });
 
-    // 1. Unified Outfit Studio: open Piece Controls, Lock piece #1, Generate another, Replace unlocked piece #2, Undo, Exclude & Clear
+    // Record any console or uncaught page errors across the entire signed-in journey
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    // 1. Unified Outfit Studio: select manual Cool weather, open Piece Controls, Lock piece #1, Generate another, Replace unlocked piece #2, Undo, Exclude & Clear
     const studio = page.locator('div[aria-label="Generate today\'s outfit"]');
+    await studio.getByRole("button", { name: "Cool", exact: true }).click();
+    await expect(studio.getByText(/Cool weather/i)).toBeVisible();
     await studio.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
     await studio.getByRole("button", { name: "Lock", exact: true }).first().click();
     await expect(studio.getByRole("button", { name: "Locked", exact: true }).first()).toBeVisible();
 
     await studio.getByRole("button", { name: "Generate another", exact: true }).click();
     await expect(studio.getByRole("button", { name: /Previous \(1\)/i })).toBeVisible({ timeout: 20_000 });
+    await expect(studio.getByText(/weather|season tags/i).first()).toBeVisible();
 
-    // Replace an unlocked piece (nth(1))
+    // Replace an unlocked piece (nth(1)) while Cool weather remains active
     await studio.getByRole("button", { name: "Replace", exact: true }).nth(1).click();
     await expect(studio.getByText(/Same-role replacement options/i)).toBeVisible({ timeout: 20_000 });
+    await expect(studio.getByText(/Ranking valid replacements/i)).toBeHidden({ timeout: 20_000 });
+    await expect(studio.getByText(/Studio weather preference \(Cool\)/i).nth(1)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "15-unified-weather-lock-replace.png"), fullPage: false });
     const useBtn = studio.getByRole("button", { name: "Use piece", exact: true }).first();
     if (await useBtn.isVisible()) {
       await useBtn.click();
@@ -463,6 +476,16 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     }
     // Undo back to previous outfit
     await studio.getByRole("button", { name: /Previous \(/i }).click();
+
+    // Verify mobile viewport (390px) has no horizontal overflow on the unified weather + piece controls screen
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(mobileOverflow).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: path.join(shotsDir, "16-unified-weather-mobile-390px.png"), fullPage: false });
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // Exclude an unlocked piece & clear exclusions
     await studio.getByRole("button", { name: "Exclude", exact: true }).nth(1).click();
@@ -521,6 +544,7 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     await expect(page.getByLabel(/Footwear size/i)).toHaveValue("42");
     await expect(page.getByLabel(/Shopping preference/i)).toHaveValue("menswear");
 
+    expect(consoleErrors).toEqual([]);
     await ctx.close();
   });
 });

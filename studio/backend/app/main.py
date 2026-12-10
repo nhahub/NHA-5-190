@@ -13,7 +13,17 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -56,7 +66,7 @@ from app.config import (
     SecuritySettings,
     load_security_settings,
 )
-from app.db import StudioDatabase, _UNSET
+from app.db import _UNSET, StudioDatabase
 from app.image_service import (
     PhotoValidationError,
     encode_garment_jpeg,
@@ -76,7 +86,6 @@ from app.schemas import (
     CatalogProductStatusUpdateRequest,
     ChangePasswordRequest,
     ControlledOutfitRequest,
-    ControlledOutfitResponse,
     DeleteAccountRequest,
     DemoStartRequest,
     DemoTemplateSummary,
@@ -89,13 +98,11 @@ from app.schemas import (
     MetadataResponse,
     OnboardingRequest,
     PhotoInspectionResponse,
-    SampleGarmentOption,
     ProjectStatusResponse,
     RecommendationResponse,
     RegisterRequest,
     ReplacePieceRequest,
-    ReplacePieceResponse,
-    ReplacementOptionResponse,
+    SampleGarmentOption,
     SavedOutfitRecord,
     SavedOutfitUpdateRequest,
     SaveOutfitRequest,
@@ -108,7 +115,6 @@ from app.schemas import (
     WearLogRecord,
     WearLogSummaryResponse,
     WearStatsItem,
-    WeatherForecastResponse,
 )
 from app.security import (
     generate_opaque_token,
@@ -238,7 +244,9 @@ def create_app(
     app = FastAPI(
         title="WARDIQ Studio API",
         version="2.0.0",
-        description="Local presentation backend with private accounts, isolated demos, and admin dashboard.",
+        description=(
+            "Local presentation backend with private accounts, isolated demos, and admin dashboard."
+        ),
         lifespan=lifespan,
     )
 
@@ -400,7 +408,9 @@ def create_app(
             if not verify_csrf_token(session["csrf_token"], provided_csrf):
                 raise HTTPException(
                     status_code=403,
-                    detail="Security verification (CSRF token) failed. Refresh the page and try again.",
+                    detail=(
+                        "Security verification (CSRF token) failed. Refresh the page and try again."
+                    ),
                     headers={"X-Auth-Code": "csrf_failed"},
                 )
 
@@ -492,7 +502,9 @@ def create_app(
     # Authentication & Temporary Isolated Demo Entry
     # ------------------------------------------------------------------
     @app.post("/api/auth/register", response_model=AuthSessionResponse, status_code=201)
-    def register(payload: RegisterRequest, request: Request, response: Response) -> AuthSessionResponse:
+    def register(
+        payload: RegisterRequest, request: Request, response: Response
+    ) -> AuthSessionResponse:
         _check_origin_header(request)
         clean_name = payload.name.strip()
         if not clean_name:
@@ -547,11 +559,15 @@ def create_app(
             ip_address=ip,
             window_seconds=settings.login_rate_limit_window_seconds,
         )
-        if key_fails >= settings.login_rate_limit_max or ip_fails >= settings.login_rate_limit_ip_max:
+        if (
+            key_fails >= settings.login_rate_limit_max
+            or ip_fails >= settings.login_rate_limit_ip_max
+        ):
             raise HTTPException(
                 status_code=429,
                 detail=(
-                    "Too many failed sign-in attempts. Please wait a few minutes before trying again."
+                    "Too many failed sign-in attempts. Please wait a few minutes before trying "
+                    "again."
                 ),
                 headers={"Retry-After": str(settings.login_rate_limit_window_seconds)},
             )
@@ -609,7 +625,9 @@ def create_app(
     ) -> AuthSessionResponse:
         _check_origin_header(request)
         if payload.template_id not in DEMO_TEMPLATE_BY_ID:
-            raise HTTPException(status_code=400, detail="Choose Nadia, Tariq, or Layla to start a demo.")
+            raise HTTPException(
+                status_code=400, detail="Choose Nadia, Tariq, or Layla to start a demo."
+            )
 
         # Prune any expired demo sessions lazily
         cleanup_expired_demo_sessions(db, storage)
@@ -636,7 +654,9 @@ def create_app(
         if auth.user["account_kind"] != "demo":
             raise HTTPException(
                 status_code=403,
-                detail="Switching demo templates is only available inside a temporary demo session.",
+                detail=(
+                    "Switching demo templates is only available inside a temporary demo session."
+                ),
             )
         if payload.template_id not in DEMO_TEMPLATE_BY_ID:
             raise HTTPException(status_code=400, detail="Unsupported demo template.")
@@ -655,7 +675,10 @@ def create_app(
         if auth.user["account_kind"] != "demo":
             raise HTTPException(
                 status_code=403,
-                detail="Reset demo is restricted to temporary demo sessions and cannot erase registered accounts.",
+                detail=(
+                    "Reset demo is restricted to temporary demo sessions "
+                    "and cannot erase registered accounts."
+                ),
             )
         template_id = auth.user.get("demo_template_id") or "nadia_capsule"
         updated = reset_or_switch_demo_user(
@@ -680,7 +703,10 @@ def create_app(
             clean_name = payload.name.strip()
             if not clean_name:
                 raise HTTPException(status_code=400, detail="Display name cannot be blank.")
-        if payload.default_occasion is not None and payload.default_occasion not in VALID_OCCASION_IDS:
+        if (
+            payload.default_occasion is not None
+            and payload.default_occasion not in VALID_OCCASION_IDS
+        ):
             raise HTTPException(status_code=400, detail="Unsupported default occasion.")
         if payload.preferred_occasions is not None:
             bad_occ = [o for o in payload.preferred_occasions if o not in VALID_OCCASION_IDS]
@@ -689,7 +715,9 @@ def create_app(
         if payload.style_preferences is not None:
             bad_tags = [t for t in payload.style_preferences if t not in STYLE_TAG_OPTIONS]
             if bad_tags:
-                raise HTTPException(status_code=400, detail=f"Unsupported style preference(s): {bad_tags}")
+                raise HTTPException(
+                    status_code=400, detail=f"Unsupported style preference(s): {bad_tags}"
+                )
         clean_avoided: list[str] | None = None
         if payload.avoided_colors is not None:
             clean_avoided = [c.strip() for c in payload.avoided_colors if c.strip()][:20]
@@ -716,7 +744,10 @@ def create_app(
             if payload.shopping_preference not in VALID_SHOPPING_PREFERENCE_IDS:
                 raise HTTPException(
                     status_code=400,
-                    detail="Unsupported shopping preference. Choose menswear, womenswear, mixed, or no_preference.",
+                    detail=(
+                        "Unsupported shopping preference. "
+                        "Choose menswear, womenswear, mixed, or no_preference."
+                    ),
                 )
             shopping_pref_arg = payload.shopping_preference
 
@@ -755,7 +786,9 @@ def create_app(
             raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occ}")
         bad_tags = [t for t in payload.style_preferences if t not in STYLE_TAG_OPTIONS]
         if bad_tags:
-            raise HTTPException(status_code=400, detail=f"Unsupported style preference(s): {bad_tags}")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported style preference(s): {bad_tags}"
+            )
 
         pref_occs = list(dict.fromkeys([payload.default_occasion, *payload.preferred_occasions]))
         clean_avoided = [c.strip() for c in payload.avoided_colors if c.strip()][:20]
@@ -776,7 +809,10 @@ def create_app(
         payload: ChangePasswordRequest, auth: AuthContext = Depends(require_auth)
     ) -> dict[str, Any]:
         if auth.user["account_kind"] != "registered":
-            raise HTTPException(status_code=400, detail="Password changes are only available for registered accounts.")
+            raise HTTPException(
+                status_code=400,
+                detail="Password changes are only available for registered accounts.",
+            )
 
         valid_current, _ = verify_password(auth.user["password_hash"], payload.current_password)
         if not valid_current:
@@ -788,7 +824,9 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if payload.new_password == payload.current_password:
-            raise HTTPException(status_code=400, detail="New password must be different from your current password.")
+            raise HTTPException(
+                status_code=400, detail="New password must be different from your current password."
+            )
 
         db.update_user_password(auth.user["id"], hash_password(payload.new_password))
         revoked_count = db.revoke_other_sessions(
@@ -808,7 +846,9 @@ def create_app(
         auth: AuthContext = Depends(require_auth),
     ) -> dict[str, Any]:
         if auth.user["account_kind"] != "registered":
-            raise HTTPException(status_code=400, detail="Only registered accounts can be deleted here.")
+            raise HTTPException(
+                status_code=400, detail="Only registered accounts can be deleted here."
+            )
 
         if payload.confirmation_text.strip().upper() != "DELETE":
             raise HTTPException(
@@ -832,7 +872,8 @@ def create_app(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "This administrator account is referenced by admin audit log entries and cannot be "
+                    "This administrator account is referenced by admin audit log entries and "
+                    "cannot be "
                     "deleted. Disable the account from another administrator account instead."
                 ),
             ) from exc
@@ -857,7 +898,9 @@ def create_app(
         try:
             data = storage.read_bytes(item["storage_key"])
         except (FileNotFoundError, StorageError) as exc:
-            raise HTTPException(status_code=404, detail="Stored garment photo could not be found.") from exc
+            raise HTTPException(
+                status_code=404, detail="Stored garment photo could not be found."
+            ) from exc
 
         return Response(
             content=data,
@@ -882,19 +925,25 @@ def create_app(
             logger.exception("Garment presence detector failed: %s", exc)
             raise HTTPException(
                 status_code=503,
-                detail="Garment verification model is currently unavailable. Please try again shortly.",
+                detail=(
+                    "Garment verification model is currently unavailable. Please try again shortly."
+                ),
             ) from exc
 
         if detection.decision == "rejected":
             raise HTTPException(
                 status_code=422,
-                detail=detection.message or "No garment detected. Upload a clear photo of one clothing item.",
+                detail=detection.message
+                or "No garment detected. Upload a clear photo of one clothing item.",
             )
         if detection.decision == "uncertain":
             raise HTTPException(
                 status_code=422,
                 detail=detection.message
-                or "We could not clearly confirm a single garment in this photo. Please upload a clearer photo of one clothing item.",
+                or (
+                    "We could not clearly confirm a single garment in this photo. "
+                    "Please upload a clearer photo of one clothing item."
+                ),
             )
         if with_embedding:
             return detection, embedding, clip_version
@@ -958,7 +1007,9 @@ def create_app(
 
         try:
             color_info = adapter.extract_color_features(validated.image)
-            suggestion = adapter.suggest_category(validated.image, item_id=f"inspect_{uuid4().hex[:10]}")
+            suggestion = adapter.suggest_category(
+                validated.image, item_id=f"inspect_{uuid4().hex[:10]}"
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -1013,9 +1064,13 @@ def create_app(
         auth: AuthContext = Depends(require_auth),
     ) -> list[GarmentItem]:
         if category and category not in VALID_CATEGORY_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported category filter '{category}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported category filter '{category}'."
+            )
         if availability and availability not in VALID_AVAILABILITY_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported availability filter '{availability}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported availability filter '{availability}'."
+            )
         if sort not in {"newest", "oldest", "name"}:
             raise HTTPException(status_code=400, detail="Sort must be newest, oldest, or name.")
         items = db.list_items(
@@ -1118,7 +1173,9 @@ def create_app(
         try:
             storage.put_bytes(storage_key, jpeg_bytes, content_type="image/jpeg")
         except StorageError as exc:
-            raise HTTPException(status_code=500, detail="Could not store the uploaded garment photo.") from exc
+            raise HTTPException(
+                status_code=500, detail="Could not store the uploaded garment photo."
+            ) from exc
 
         now = utc_now_iso()
         category_source = (
@@ -1190,7 +1247,9 @@ def create_app(
             if not clean_name:
                 raise HTTPException(status_code=400, detail="Item name cannot be blank.")
         if payload.category is not None and payload.category not in VALID_CATEGORY_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported category '{payload.category}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported category '{payload.category}'."
+            )
         effective_category = payload.category or existing["category"]
 
         subcat_arg: Any = _UNSET
@@ -1198,28 +1257,40 @@ def create_app(
             clean_sub = (payload.subcategory or "").strip() or None
             if clean_sub is not None:
                 if clean_sub not in VALID_SUBCATEGORY_IDS:
-                    raise HTTPException(status_code=400, detail=f"Unsupported subcategory '{clean_sub}'.")
+                    raise HTTPException(
+                        status_code=400, detail=f"Unsupported subcategory '{clean_sub}'."
+                    )
                 if SUBCATEGORY_TO_CATEGORY[clean_sub] != effective_category:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Subcategory '{clean_sub}' does not belong to category '{effective_category}'.",
+                        detail=(
+                            f"Subcategory '{clean_sub}' does not belong to "
+                            f"category '{effective_category}'."
+                        ),
                     )
             subcat_arg = clean_sub
         elif payload.category is not None and existing.get("subcategory"):
-            # Clear stale subcategory if user switched core category without specifying a new subcategory
+            # Clear stale subcategory if user switched core category without specifying a new
+            # subcategory
             if SUBCATEGORY_TO_CATEGORY.get(existing["subcategory"]) != effective_category:
                 subcat_arg = None
 
         if payload.availability is not None and payload.availability not in VALID_AVAILABILITY_IDS:
-            raise HTTPException(status_code=400, detail="Availability must be available, laundry, or unavailable.")
+            raise HTTPException(
+                status_code=400, detail="Availability must be available, laundry, or unavailable."
+            )
         if payload.style_tags is not None:
             invalid_tags = [t for t in payload.style_tags if t not in STYLE_TAG_OPTIONS]
             if invalid_tags:
-                raise HTTPException(status_code=400, detail=f"Unsupported style tag(s): {invalid_tags}")
+                raise HTTPException(
+                    status_code=400, detail=f"Unsupported style tag(s): {invalid_tags}"
+                )
         if payload.season_tags is not None:
             invalid_seasons = [t for t in payload.season_tags if t not in VALID_WEATHER_IDS]
             if invalid_seasons:
-                raise HTTPException(status_code=400, detail=f"Unsupported season tag(s): {invalid_seasons}")
+                raise HTTPException(
+                    status_code=400, detail=f"Unsupported season tag(s): {invalid_seasons}"
+                )
 
         updated = db.update_item(
             auth.user["id"],
@@ -1261,7 +1332,9 @@ def create_app(
     ) -> RecommendationResponse:
         selected_occasion = occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
         if view_mode not in {"model_rank", "more_variety"}:
             raise HTTPException(
                 status_code=400,
@@ -1270,12 +1343,15 @@ def create_app(
         if anchor_item_id:
             anchor = db.get_item_for_user(auth.user["id"], anchor_item_id)
             if anchor is None:
-                raise HTTPException(status_code=404, detail="Selected anchor garment not found in your wardrobe.")
+                raise HTTPException(
+                    status_code=404, detail="Selected anchor garment not found in your wardrobe."
+                )
             if anchor.get("availability", "available") != "available":
                 raise HTTPException(
                     status_code=400,
                     detail=(
-                        f"'{anchor['name']}' is currently marked as {anchor['availability']} and cannot be "
+                        f"'{anchor['name']}' is currently marked as {anchor['availability']} and "
+                        "cannot be "
                         "styled until marked Available."
                     ),
                 )
@@ -1300,10 +1376,24 @@ def create_app(
             raise HTTPException(
                 status_code=503,
                 detail=(
-                    "Recommendations are temporarily unavailable because a WARDIQ scoring dependency "
+                    "Recommendations are temporarily unavailable because a WARDIQ scoring "
+                    "dependency "
                     "encountered an error. Your wardrobe and photos remain safely saved."
                 ),
             ) from exc
+
+    def _normalize_weather_param(raw_weather: str | None) -> str | None:
+        if raw_weather is None:
+            return None
+        cleaned = raw_weather.strip().lower()
+        if not cleaned:
+            return None
+        if cleaned not in VALID_WEATHER_IDS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported weather condition '{raw_weather}'.",
+            )
+        return cleaned
 
     @app.post("/api/recommendations/today", response_model=TodayOutfitResponse)
     def generate_today_outfit(
@@ -1311,17 +1401,22 @@ def create_app(
     ) -> TodayOutfitResponse:
         selected_occasion = payload.occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
-        if payload.weather and payload.weather not in VALID_WEATHER_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
+        selected_weather = _normalize_weather_param(payload.weather)
 
         items = db.list_items(auth.user["id"], availability="available")
         events = db.list_feedback_events(auth.user["id"])
         saved_map = db.get_saved_outfit_map(auth.user["id"])
-        recent_ids = db.get_recent_worn_outfit_ids(auth.user["id"], within_days=payload.avoid_recent_days)
+        recent_ids = db.get_recent_worn_outfit_ids(
+            auth.user["id"], within_days=payload.avoid_recent_days
+        )
         today_iso = utc_now_iso()[:10]
         recent_logs = db.list_wear_logs(auth.user["id"], limit=10)
-        worn_today_id = next((lg["outfit_id"] for lg in recent_logs if lg["worn_date"] == today_iso), None)
+        worn_today_id = next(
+            (lg["outfit_id"] for lg in recent_logs if lg["worn_date"] == today_iso), None
+        )
 
         return adapter.pick_today_outfit(
             user_id=auth.user["id"],
@@ -1329,7 +1424,7 @@ def create_app(
             occasion=selected_occasion,
             feedback_events=events,
             saved_outfit_map=saved_map,
-            weather=payload.weather,
+            weather=selected_weather,
             recent_outfit_ids=recent_ids,
             exclude_outfit_ids=payload.exclude_outfit_ids,
             worn_today_outfit_id=worn_today_id,
@@ -1378,9 +1473,14 @@ def create_app(
         payload: WearLogCreateRequest, auth: AuthContext = Depends(require_auth)
     ) -> WearLogRecord:
         if payload.occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{payload.occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{payload.occasion}'."
+            )
         if payload.weather_condition and payload.weather_condition not in VALID_WEATHER_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather_condition}'.")
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported weather condition '{payload.weather_condition}'.",
+            )
 
         items = db.list_items(auth.user["id"], availability="available")
         events = db.list_feedback_events(auth.user["id"])
@@ -1396,7 +1496,9 @@ def create_app(
         )
         target = next((o for o in rec.outfits if o.outfit_id == payload.outfit_id), None)
         if target is None:
-            raise HTTPException(status_code=404, detail="Outfit not found in your current wardrobe combinations.")
+            raise HTTPException(
+                status_code=404, detail="Outfit not found in your current wardrobe combinations."
+            )
 
         worn_date = payload.worn_date or utc_now_iso()[:10]
         existing_today = db.find_wear_log_for_date(auth.user["id"], target.outfit_id, worn_date)
@@ -1415,7 +1517,9 @@ def create_app(
         return WearLogRecord(**created, duplicate_prevented=False)
 
     @app.delete("/api/wear-logs/{log_id}")
-    def delete_my_wear_log(log_id: str, auth: AuthContext = Depends(require_auth)) -> dict[str, Any]:
+    def delete_my_wear_log(
+        log_id: str, auth: AuthContext = Depends(require_auth)
+    ) -> dict[str, Any]:
         if not db.delete_wear_log(auth.user["id"], log_id):
             raise HTTPException(status_code=404, detail="Wear log entry not found.")
         return {"deleted": True, "id": log_id}
@@ -1428,7 +1532,9 @@ def create_app(
         if bad_occs:
             raise HTTPException(status_code=400, detail=f"Unsupported occasion(s): {bad_occs}")
         if payload.weather and payload.weather not in VALID_WEATHER_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported weather condition '{payload.weather}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported weather condition '{payload.weather}'."
+            )
 
         items = db.list_items(auth.user["id"], availability="available")
         events = db.list_feedback_events(auth.user["id"])
@@ -1517,7 +1623,10 @@ def create_app(
                 detail="This outfit is no longer valid for your current wardrobe.",
             )
 
-        default_name = f"{recs.occasion_label} Look · {' + '.join(p.name.split()[0] for p in matched.pieces[:2])}"
+        default_name = (
+            f"{recs.occasion_label} Look · "
+            f"{' + '.join(p.name.split()[0] for p in matched.pieces[:2])}"
+        )
         saved = db.save_outfit(
             user_id=auth.user["id"],
             outfit_id=matched.outfit_id,
@@ -1570,13 +1679,21 @@ def create_app(
     ) -> dict[str, Any]:
         selected_occasion = payload.occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
+        selected_weather = _normalize_weather_param(payload.weather)
+        shown_mode = f"controlled:{selected_weather}" if selected_weather else "controlled:any"
+        shown_modes = [shown_mode] if selected_weather else ["controlled:any", "controlled"]
 
         all_items = db.list_items(auth.user["id"])
         events = db.list_feedback_events(auth.user["id"])
         saved_map = db.get_saved_outfit_map(auth.user["id"])
         persisted_shown = db.list_recent_shown_outfit_ids(
-            auth.user["id"], occasion=selected_occasion, limit=40
+            auth.user["id"],
+            occasion=selected_occasion,
+            context_modes=shown_modes,
+            limit=40,
         )
         combined_shown = list(dict.fromkeys([*persisted_shown, *payload.shown_outfit_ids]))
         recent_worn = db.get_recent_worn_outfit_ids(auth.user["id"], within_days=3)
@@ -1593,6 +1710,7 @@ def create_app(
             shown_outfit_ids=combined_shown,
             recent_worn_outfit_ids=recent_worn,
             current_outfit_id=payload.previous_outfit_id,
+            weather=selected_weather,
             avoided_colors=auth.user.get("avoided_colors", []),
         )
         picked = result.get("outfit")
@@ -1601,13 +1719,14 @@ def create_app(
                 user_id=auth.user["id"],
                 outfit_id=picked.outfit_id,
                 occasion=selected_occasion,
-                mode="controlled",
+                mode=shown_mode,
             )
         return {
             **result,
             "outfit": picked.model_dump() if picked is not None else None,
             "alternatives": [a.model_dump() for a in result.get("alternatives", [])],
-            "persisted_shown_count": len(combined_shown) + (1 if picked is not None and payload.record_shown else 0),
+            "persisted_shown_count": len(combined_shown)
+            + (1 if picked is not None and payload.record_shown else 0),
         }
 
     @app.post("/api/recommendations/replace-piece")
@@ -1616,7 +1735,10 @@ def create_app(
     ) -> dict[str, Any]:
         selected_occasion = payload.occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
+        selected_weather = _normalize_weather_param(payload.weather)
 
         all_items = db.list_items(auth.user["id"])
         events = db.list_feedback_events(auth.user["id"])
@@ -1633,6 +1755,7 @@ def create_app(
             replace_item_id=payload.replace_item_id,
             locked_item_ids=payload.locked_item_ids,
             excluded_item_ids=payload.excluded_item_ids,
+            weather=selected_weather,
             max_alternatives=payload.limit,
         )
         return {
@@ -1660,7 +1783,9 @@ def create_app(
     ) -> dict[str, Any]:
         selected_occasion = occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
         all_items = db.list_items(auth.user["id"])
         return analyze_reliable_wardrobe_gaps(
             adapter=adapter,
@@ -1671,7 +1796,9 @@ def create_app(
         )
 
     @app.get("/api/catalog/brands")
-    def get_catalog_brands_public(_auth: AuthContext = Depends(require_auth)) -> list[dict[str, Any]]:
+    def get_catalog_brands_public(
+        _auth: AuthContext = Depends(require_auth),
+    ) -> list[dict[str, Any]]:
         return list_catalog_brands(db)
 
     @app.get("/api/catalog/matches")
@@ -1682,7 +1809,9 @@ def create_app(
     ) -> dict[str, Any]:
         selected_occasion = occasion or auth.user["default_occasion"]
         if selected_occasion not in VALID_OCCASION_IDS:
-            raise HTTPException(status_code=400, detail=f"Unsupported occasion '{selected_occasion}'.")
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported occasion '{selected_occasion}'."
+            )
         all_items = db.list_items(auth.user["id"])
         gap_v2 = analyze_reliable_wardrobe_gaps(
             adapter=adapter,
@@ -1840,8 +1969,12 @@ def create_app(
 
         wardrobe_items = [GarmentItem(**item) for item in db.list_items(target_user_id)]
         saved_outfits = [SavedOutfitRecord(**so) for so in db.list_saved_outfits(target_user_id)]
-        feedback_events = [FeedbackHistoryItem(**ev) for ev in db.list_feedback_events(target_user_id)]
-        audit_events = [AdminAuditEventRecord(**a) for a in db.list_audit_events(target_user_id=target_user_id)]
+        feedback_events = [
+            FeedbackHistoryItem(**ev) for ev in db.list_feedback_events(target_user_id)
+        ]
+        audit_events = [
+            AdminAuditEventRecord(**a) for a in db.list_audit_events(target_user_id=target_user_id)
+        ]
 
         return AdminUserDetailResponse(
             user=_admin_user_summary(target),
@@ -1877,7 +2010,9 @@ def create_app(
 
         reason = payload.reason.strip()
         if len(reason) < 3:
-            raise HTTPException(status_code=400, detail="Please enter a reason for disabling this account.")
+            raise HTTPException(
+                status_code=400, detail="Please enter a reason for disabling this account."
+            )
 
         updated = db.disable_user_account(
             admin_user_id=admin.user["id"],
@@ -1898,7 +2033,10 @@ def create_app(
         if target["account_kind"] == "legacy_archive":
             raise HTTPException(
                 status_code=400,
-                detail="Archived v1 profiles are read-only snapshots and cannot be reactivated for login.",
+                detail=(
+                    "Archived v1 profiles are read-only snapshots and "
+                    "cannot be reactivated for login."
+                ),
             )
         if target["status"] == "active":
             raise HTTPException(status_code=400, detail="This account is already active.")

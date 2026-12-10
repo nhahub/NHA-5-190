@@ -463,6 +463,8 @@ export interface ControlledOutfitResponse {
   alternatives: RankedOutfitResponse[];
   occasion: string;
   occasion_label: string;
+  weather?: string | null;
+  weather_note?: string | null;
   selection_policy_label: string;
   why_this_outfit: string | null;
   pool_exhausted: boolean;
@@ -495,6 +497,8 @@ export interface ReplacePieceResponse {
   status?: "ok" | "conflict" | "no_alternatives";
   replace_item_id: string;
   role: string | null;
+  weather?: string | null;
+  weather_note?: string | null;
   alternatives: ReplacePieceAlternative[];
   blocking_constraint?: string | null;
   message: string;

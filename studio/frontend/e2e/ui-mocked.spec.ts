@@ -2379,4 +2379,295 @@ test("Defect E regression: delayed piece-replacement response never overwrites a
   await page.getByRole("button", { name: "Use piece", exact: true }).click();
   await expect(page.getByText("Fresh Espresso Loafers", { exact: true })).toBeVisible();
 });
+
+test("Weather workflow regression: selected weather reaches controlled generation and replace-piece, Any weather sends null, and Previous resets on weather switch", async ({
+  page,
+}) => {
+  const twoRecs = buildTwoOutfitRecs(
+    MOCK_USER.id,
+    { id: "cand_w_1", pieceName: "Wool Cool Sweater", final: 0.84, feedback: null, pref: null },
+    { id: "cand_w_2", pieceName: "Linen Warm Tee", final: 0.84, feedback: null, pref: null }
+  );
+  const extraShoe = {
+    id: "item_w_shoe",
+    name: "Black Derby Shoes",
+    category: "footwear",
+    photo_url: twoRecs.outfits[0].pieces[0].photo_url,
+    dominant_color_name: "Black",
+    dominant_color_hex: "#1c1c1c",
+  };
+  twoRecs.outfits[0].pieces = [twoRecs.outfits[0].pieces[0], extraShoe];
+  twoRecs.outfits[1].pieces = [twoRecs.outfits[1].pieces[0], extraShoe];
+  await setupSignedInMocks(page, { recommendations: twoRecs });
+
+  const controlledPayloads: Record<string, unknown>[] = [];
+  const replacePayloads: Record<string, unknown>[] = [];
+
+  await page.route("**/api/recommendations/controlled", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    controlledPayloads.push(body);
+    const w = (body.weather as string | null) ?? null;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        outfit: w === "cool" ? twoRecs.outfits[0] : twoRecs.outfits[1],
+        alternatives: [],
+        occasion: "smart_casual",
+        occasion_label: "Smart Casual",
+        weather: w,
+        weather_note: w
+          ? `Studio weather preference (${w}): prioritizing tagged garments without changing core ML scores.`
+          : null,
+        selection_policy_label: "Studio v2 Quality-Safeguarded Diversity (WARDIQ M3/M4 scores untouched)",
+        why_this_outfit: w ? `Picked for ${w} weather.` : "Picked for any weather.",
+        pool_exhausted: false,
+        exhaustion_message: null,
+        blocking_constraint: null,
+        relaxation_options: [],
+        locked_item_ids: body.locked_item_ids ?? [],
+        excluded_item_ids: body.excluded_item_ids ?? [],
+        candidate_pool_meta: { available_items: 4, eligible_candidates: 2, pool_cap: 250, is_pool_capped: false },
+      }),
+    });
+  });
+
+  await page.route("**/api/recommendations/replace-piece", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    replacePayloads.push(body);
+    const w = (body.weather as string | null) ?? null;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        replace_item_id: String(body.replace_item_id),
+        role: "top",
+        weather: w,
+        weather_note: w
+          ? `Replacement order considers ${w} weather tags (WARDIQ ML scores untouched).`
+          : null,
+        message: "Found 1 valid replacement.",
+        alternatives: [
+          {
+            replacement_item_id: "item_alt_cool_knit",
+            replacement_item_name: "Charcoal Merino Knit",
+            replacement_color_name: "Charcoal",
+            outfit: {
+              ...twoRecs.outfits[0],
+              outfit_id: "cand_w_replaced",
+              pieces: [
+                { ...twoRecs.outfits[0].pieces[0], id: "item_alt_cool_knit", name: "Charcoal Merino Knit" },
+                extraShoe,
+              ],
+            },
+            reason: "Matches cool weather.",
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Cool", exact: true }).click();
+  await page.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
+
+  // Lock footwear, then click Generate another -> weather: "cool" MUST reach /api/recommendations/controlled
+  await page.getByRole("button", { name: "Lock", exact: true }).nth(1).click();
+  await page.getByRole("button", { name: "Generate another", exact: true }).click();
+  await expect(page.getByText(/Studio weather preference \(cool\)/i)).toBeVisible();
+  expect(controlledPayloads.length).toBeGreaterThanOrEqual(1);
+  expect(controlledPayloads[0].weather).toBe("cool");
+
+  // Click Replace on unlocked top -> weather: "cool" MUST reach /api/recommendations/replace-piece
+  await page.getByRole("button", { name: "Replace", exact: true }).first().click();
+  await expect(page.getByText("Charcoal Merino Knit", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Replacement order considers cool weather tags/i)).toBeVisible();
+  expect(replacePayloads.length).toBe(1);
+  expect(replacePayloads[0].weather).toBe("cool");
+
+  // Apply replacement (adds 1 entry to Previous stack), then switch to Any weather -> Previous MUST reset to 0!
+  await page.getByRole("button", { name: "Use piece", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Previous \(1\)/i })).toBeVisible();
+
+  await page.getByRole("button", { name: "Any weather", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Previous \(0\)/i })).toBeVisible();
+
+  // Generate another under Any weather -> weather MUST be null
+  await page.getByRole("button", { name: "Generate another", exact: true }).click();
+  await expect(page.getByText(/Picked for any weather/i)).toBeVisible();
+  expect(controlledPayloads[controlledPayloads.length - 1].weather).toBeNull();
+});
+
+test("Weather race regression: delayed old-weather controlled and replace responses cannot overwrite newer weather selection", async ({
+  page,
+}) => {
+  const twoRecs = buildTwoOutfitRecs(
+    MOCK_USER.id,
+    { id: "cand_wr_1", pieceName: "Warm Linen Shirt", final: 0.85, feedback: null, pref: null },
+    { id: "cand_wr_2", pieceName: "Cool Cashmere Knit", final: 0.82, feedback: null, pref: null }
+  );
+  const extraShoe = {
+    id: "item_wr_shoe",
+    name: "Espresso Loafers",
+    category: "footwear",
+    photo_url: twoRecs.outfits[0].pieces[0].photo_url,
+    dominant_color_name: "Brown",
+    dominant_color_hex: "#4a3324",
+  };
+  twoRecs.outfits[0].pieces = [twoRecs.outfits[0].pieces[0], extraShoe];
+  twoRecs.outfits[1].pieces = [twoRecs.outfits[1].pieces[0], extraShoe];
+  await setupSignedInMocks(page, { recommendations: twoRecs });
+
+  let releaseStaleWarmCtrl!: () => void;
+  let staleWarmCtrlStartedResolve!: () => void;
+  const staleWarmCtrlGate = new Promise<void>((r) => { releaseStaleWarmCtrl = r; });
+  const staleWarmCtrlStarted = new Promise<void>((r) => { staleWarmCtrlStartedResolve = r; });
+
+  let releaseStaleWarmReplace!: () => void;
+  let staleWarmReplaceStartedResolve!: () => void;
+  const staleWarmReplaceGate = new Promise<void>((r) => { releaseStaleWarmReplace = r; });
+  const staleWarmReplaceStarted = new Promise<void>((r) => { staleWarmReplaceStartedResolve = r; });
+
+  await page.route("**/api/recommendations/controlled", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (body.weather === "warm") {
+      staleWarmCtrlStartedResolve();
+      await staleWarmCtrlGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          outfit: twoRecs.outfits[0],
+          alternatives: [],
+          occasion: "smart_casual",
+          occasion_label: "Smart Casual",
+          weather: "warm",
+          weather_note: "STALE WARM WEATHER NOTE SHOULD NOT APPEAR",
+          selection_policy_label: "Studio v2",
+          why_this_outfit: "STALE WARM OUTFIT SHOULD NOT APPEAR",
+          pool_exhausted: false,
+          exhaustion_message: null,
+          blocking_constraint: null,
+          relaxation_options: [],
+          locked_item_ids: [],
+          excluded_item_ids: [],
+          candidate_pool_meta: { available_items: 4, eligible_candidates: 2, pool_cap: 250, is_pool_capped: false },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        outfit: twoRecs.outfits[1],
+        alternatives: [],
+        occasion: "smart_casual",
+        occasion_label: "Smart Casual",
+        weather: "cool",
+        weather_note: "Fresh cool weather preference active.",
+        selection_policy_label: "Studio v2",
+        why_this_outfit: "Fresh cool outfit active.",
+        pool_exhausted: false,
+        exhaustion_message: null,
+        blocking_constraint: null,
+        relaxation_options: [],
+        locked_item_ids: [],
+        excluded_item_ids: [],
+        candidate_pool_meta: { available_items: 4, eligible_candidates: 2, pool_cap: 250, is_pool_capped: false },
+      }),
+    });
+  });
+
+  await page.route("**/api/recommendations/replace-piece", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (body.weather === "warm") {
+      staleWarmReplaceStartedResolve();
+      await staleWarmReplaceGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: "ok",
+          replace_item_id: String(body.replace_item_id),
+          role: "top",
+          weather: "warm",
+          weather_note: "STALE WARM REPLACE SHOULD NOT APPEAR",
+          message: "Stale warm replacement",
+          alternatives: [
+            {
+              replacement_item_id: "stale_warm_alt",
+              replacement_item_name: "STALE WARM TEE SHOULD NOT APPEAR",
+              replacement_color_name: "White",
+              outfit: twoRecs.outfits[0],
+              reason: "Stale warm",
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "ok",
+        replace_item_id: String(body.replace_item_id),
+        role: "top",
+        weather: "cool",
+        weather_note: "Fresh cool replacement active.",
+        message: "Fresh cool replacement",
+        alternatives: [
+          {
+            replacement_item_id: "fresh_cool_alt",
+            replacement_item_name: "Fresh Cool Overshirt",
+            replacement_color_name: "Navy",
+            outfit: twoRecs.outfits[1],
+            reason: "Fresh cool",
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Warm", exact: true }).click();
+  await page.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
+
+  // 1. Trigger controlled generation for Warm -> hangs
+  await page.getByRole("button", { name: "Generate another", exact: true }).click();
+  await staleWarmCtrlStarted;
+
+  // 2. Switch weather to Cool and trigger controlled generation for Cool
+  await page.getByRole("button", { name: "Cool", exact: true }).click();
+  await page.getByRole("button", { name: "Generate another", exact: true }).click();
+  await expect(page.getByText("Fresh cool outfit active.")).toBeVisible();
+
+  // 3. Release delayed Warm controlled response -> MUST NOT overwrite Cool
+  const staleCtrlResp = page.waitForResponse((r) => r.url().endsWith("/api/recommendations/controlled"));
+  releaseStaleWarmCtrl();
+  await staleCtrlResp;
+  await page.waitForTimeout(150);
+  await expect(page.getByText("Fresh cool outfit active.")).toBeVisible();
+  await expect(page.getByText("STALE WARM OUTFIT SHOULD NOT APPEAR")).toHaveCount(0);
+
+  // 4. Now test Replace race across weather switch: switch to Warm, click Replace -> hangs
+  await page.getByRole("button", { name: "Warm", exact: true }).click();
+  await page.getByRole("button", { name: "Replace", exact: true }).first().click();
+  await staleWarmReplaceStarted;
+
+  // 5. Switch to Cool while Warm Replace is pending, then click Replace for Cool
+  await page.getByRole("button", { name: "Cool", exact: true }).click();
+  await page.getByRole("button", { name: "Replace", exact: true }).first().click();
+  await expect(page.getByText("Fresh Cool Overshirt", { exact: true })).toBeVisible();
+
+  // 6. Release delayed Warm Replace -> MUST NOT overwrite Cool replacement list
+  const staleRepResp = page.waitForResponse((r) => r.url().endsWith("/api/recommendations/replace-piece"));
+  releaseStaleWarmReplace();
+  await staleRepResp;
+  await page.waitForTimeout(150);
+  await expect(page.getByText("Fresh Cool Overshirt", { exact: true })).toBeVisible();
+  await expect(page.getByText("STALE WARM TEE SHOULD NOT APPEAR")).toHaveCount(0);
+});
 });

@@ -39,7 +39,11 @@ SUBCATEGORY_PROMPTS: list[tuple[str, str, str]] = [
     ("shorts", "bottom", "a studio product photo of casual or tailored shorts"),
     ("skirt", "bottom", "a studio product photo of a skirt"),
     ("sneakers", "footwear", "a studio product photo of a pair of athletic or canvas sneakers"),
-    ("loafers", "footwear", "a studio product photo of a pair of leather loafers or oxford dress shoes"),
+    (
+        "loafers",
+        "footwear",
+        "a studio product photo of a pair of leather loafers or oxford dress shoes",
+    ),
     ("boots", "footwear", "a studio product photo of a pair of ankle boots or leather boots"),
     ("heels", "footwear", "a studio product photo of a pair of high heel shoes or pumps"),
     ("sandals", "footwear", "a studio product photo of a pair of open-toe sandals or slides"),
@@ -56,8 +60,16 @@ SUBCATEGORY_PROMPTS: list[tuple[str, str, str]] = [
     ("hat_cap", "headwear", "a studio product photo of a baseball cap, beanie, or hat"),
     ("sunglasses", "eyewear", "a studio product photo of sunglasses or eyeglasses"),
     ("scarf_wrap", "scarf", "a studio product photo of a folded neck scarf or wrap"),
-    ("jewellery_piece", "jewellery", "a studio product photo of jewellery, necklace, bracelet, or watch"),
-    ("belt_accessory", "accessory_other", "a studio product photo of a leather belt or fashion accessory"),
+    (
+        "jewellery_piece",
+        "jewellery",
+        "a studio product photo of jewellery, necklace, bracelet, or watch",
+    ),
+    (
+        "belt_accessory",
+        "accessory_other",
+        "a studio product photo of a leather belt or fashion accessory",
+    ),
 ]
 
 MULTI_GARMENT_PROMPTS: tuple[str, ...] = (
@@ -144,13 +156,17 @@ class StudioGarmentIdentityRecognizer:
             subcat_texts = [p[2] for p in SUBCATEGORY_PROMPTS]
             framing_texts = list(SINGLE_GARMENT_PROMPTS) + list(MULTI_GARMENT_PROMPTS)
             with torch.no_grad():
-                sub_inputs = processor(text=subcat_texts, return_tensors="pt", padding=True, truncation=True)
+                sub_inputs = processor(
+                    text=subcat_texts, return_tensors="pt", padding=True, truncation=True
+                )
                 sub_feats = model.get_text_features(**sub_inputs)
                 if not hasattr(sub_feats, "norm"):
                     sub_feats = sub_feats.pooler_output
                 self._subcat_text_features = sub_feats / sub_feats.norm(p=2, dim=-1, keepdim=True)
 
-                fr_inputs = processor(text=framing_texts, return_tensors="pt", padding=True, truncation=True)
+                fr_inputs = processor(
+                    text=framing_texts, return_tensors="pt", padding=True, truncation=True
+                )
                 fr_feats = model.get_text_features(**fr_inputs)
                 if not hasattr(fr_feats, "norm"):
                     fr_feats = fr_feats.pooler_output
@@ -173,7 +189,10 @@ class StudioGarmentIdentityRecognizer:
                 margin_vs_second=None,
                 multi_garment_warning=False,
                 alternatives=[],
-                note="Automatic garment identity suggestions are disabled by feature flag; confirm manually.",
+                note=(
+                    "Automatic garment identity suggestions are disabled by feature flag; "
+                    "confirm manually."
+                ),
             )
 
         try:
@@ -188,7 +207,8 @@ class StudioGarmentIdentityRecognizer:
                     img_feats = img_feats.pooler_output
                 img_feats = img_feats / img_feats.norm(p=2, dim=-1, keepdim=True)
 
-                # Raw cosine similarities (uncalibrated — never presented as calibrated probabilities)
+                # Raw cosine similarities (uncalibrated — never presented as calibrated
+                # probabilities)
                 sims = (img_feats @ sub_text_feats.T).squeeze(0).tolist()
                 fr_sims = (img_feats @ self._framing_text_features.T).squeeze(0).tolist()
 
@@ -197,7 +217,8 @@ class StudioGarmentIdentityRecognizer:
             best_multi = max(fr_sims[n_single:])
             multi_warning = (best_multi - best_single) > 0.025
 
-            # Relative softmax strictly for ranking alternatives (temperature-scaled display weight, NOT probability)
+            # Relative softmax strictly for ranking alternatives (temperature-scaled display weight,
+            # NOT probability)
             temp = 0.07
             max_sim = max(sims)
             exps = [math.exp((s - max_sim) / temp) for s in sims]
@@ -234,14 +255,16 @@ class StudioGarmentIdentityRecognizer:
                 band = "high"
                 status = "suggested"
                 note = (
-                    f"Zero-shot CLIP prototype suggests {top_alt.subcategory_label} ({top_alt.category}); "
+                    f"Zero-shot CLIP prototype suggests {top_alt.subcategory_label} "
+                    f"({top_alt.category}); "
                     "uncalibrated similarity margin — please confirm or correct before saving."
                 )
             elif top_sim >= 0.20 and margin >= 0.010 and not multi_warning:
                 band = "medium"
                 status = "suggested"
                 note = (
-                    f"Moderate match for {top_alt.subcategory_label} — review top alternatives below "
+                    f"Moderate match for {top_alt.subcategory_label} — review top alternatives "
+                    "below "
                     "and confirm or correct before saving."
                 )
             elif multi_warning:
@@ -274,7 +297,9 @@ class StudioGarmentIdentityRecognizer:
                 note=note,
             )
         except Exception as exc:
-            logger.warning("Studio v2 garment identity recognizer unavailable; preserving manual path: %s", exc)
+            logger.warning(
+                "Studio v2 garment identity recognizer unavailable; preserving manual path: %s", exc
+            )
             return GarmentIdentityResult(
                 enabled=True,
                 status="manual_fallback",
@@ -287,7 +312,10 @@ class StudioGarmentIdentityRecognizer:
                 margin_vs_second=None,
                 multi_garment_warning=False,
                 alternatives=[],
-                note="Automatic garment identification is currently unavailable; please select the category manually.",
+                note=(
+                    "Automatic garment identification is currently unavailable; "
+                    "please select the category manually."
+                ),
             )
 
 

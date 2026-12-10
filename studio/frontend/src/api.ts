@@ -449,6 +449,7 @@ export const api = {
 
   generateControlledOutfit(payload: {
     occasion: string;
+    weather?: string | null;
     locked_item_ids?: string[];
     excluded_item_ids?: string[];
     shown_outfit_ids?: string[];
@@ -464,6 +465,7 @@ export const api = {
 
   replaceOutfitPiece(payload: {
     occasion: string;
+    weather?: string | null;
     current_outfit_item_ids: string[];
     replace_item_id: string;
     locked_item_ids?: string[];
