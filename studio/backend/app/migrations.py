@@ -536,6 +536,48 @@ def _migration_006_garment_color_provenance(conn: sqlite3.Connection) -> dict[st
     return {"added_columns": added}
 
 
+def _migration_007_link_only_catalog(conn: sqlite3.Connection) -> dict[str, object]:
+    """Add scoped `link_only` catalog capability independent of full feed/image approval.
+
+    Existing `pending_review` / `approved` feed gates remain strictly enforced and separate.
+    """
+    brand_cols = {
+        str(row["name"]) for row in conn.execute("PRAGMA table_info(catalog_brands)").fetchall()
+    }
+    prod_cols = {
+        str(row["name"]) for row in conn.execute("PRAGMA table_info(catalog_products)").fetchall()
+    }
+    added: list[str] = []
+    for col, ddl in (
+        ("link_only_status", "TEXT NOT NULL DEFAULT 'needs_review'"),
+        ("link_only_review_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("egypt_origin_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("terms_checked_at", "TEXT"),
+    ):
+        if col not in brand_cols:
+            conn.execute(f"ALTER TABLE catalog_brands ADD COLUMN {col} {ddl}")
+            added.append(f"catalog_brands.{col}")
+    for col, ddl in (
+        ("record_mode", "TEXT NOT NULL DEFAULT 'full_feed'"),
+        ("review_status", "TEXT NOT NULL DEFAULT 'needs_review'"),
+        ("review_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("price_amount", "REAL"),
+        ("currency", "TEXT"),
+        ("price_excludes_delivery", "INTEGER NOT NULL DEFAULT 1"),
+        ("stock_status", "TEXT NOT NULL DEFAULT 'unknown'"),
+    ):
+        if col not in prod_cols:
+            conn.execute(f"ALTER TABLE catalog_products ADD COLUMN {col} {ddl}")
+            added.append(f"catalog_products.{col}")
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_catalog_products_mode_review
+            ON catalog_products(record_mode, review_status, status, mapped_category)
+        """
+    )
+    return {"added_columns": added}
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="001_v1_baseline", apply_fn=_migration_001_v1_baseline),
     Migration(
@@ -562,6 +604,11 @@ MIGRATIONS: list[Migration] = [
         version=6,
         name="006_garment_color_provenance",
         apply_fn=_migration_006_garment_color_provenance,
+    ),
+    Migration(
+        version=7,
+        name="007_link_only_catalog",
+        apply_fn=_migration_007_link_only_catalog,
     ),
 ]
 

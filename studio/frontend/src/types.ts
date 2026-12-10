@@ -623,6 +623,13 @@ export interface CatalogMatchItem {
   retailer_classification: string;
   size_guide_url: string | null;
   image_url: string | null;
+  record_mode?: "link_only" | "full_feed";
+  review_status?: string;
+  checked_on?: string;
+  website_confirmation_notice?: string;
+  category_structural_gain?: number;
+  evaluation_mode?: string;
+  evaluation_note?: string;
   is_synthetic_fixture: boolean;
   verified_at: string;
   source_provenance: string;
@@ -649,7 +656,9 @@ export interface CatalogMatchesResponse {
     approved_brands: number;
     pending_review_brands: number;
     inactive_brands: number;
+    approved_link_only_brands?: number;
     active_real_products: number;
+    active_link_only_products?: number;
   };
 }
 

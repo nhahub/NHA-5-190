@@ -546,6 +546,20 @@ class WardiqPipelineAdapter:
                 if math.isclose(prop_sum, 1.0, abs_tol=0.01):
                     palette_for_builder = cleaned
 
+            raw_color_ver = str(item.get("color_extractor_version") or "wardiq.color.v1")
+            # Studio garment-focused extraction delegates CIE LAB K-Means clustering directly to
+            # untouched core `wardiq.clothing.color_extraction.extract_palette` (wardiq.color.v1),
+            # so map its Studio provenance version to the core LAB_KMeans contract version.
+            contract_color_ver = (
+                "wardiq.color.v1"
+                if (
+                    raw_color_ver == "wardiq.color.v1"
+                    or raw_color_ver.endswith("+wardiq.color.v1")
+                    or raw_color_ver.startswith("studio.garment_color.")
+                    or raw_color_ver.startswith("studio.color_manual.")
+                )
+                else raw_color_ver
+            )
             record = {
                 "schema_version": "wardiq.pair-feature-item.v1",
                 "item_id": item["id"],
@@ -563,7 +577,7 @@ class WardiqPipelineAdapter:
                 },
                 "color": {
                     "model": "LAB_KMeans",
-                    "model_version": item.get("color_extractor_version") or "wardiq.color.v1",
+                    "model_version": contract_color_ver,
                     "palette": palette_for_builder,
                 },
                 "attributes": {

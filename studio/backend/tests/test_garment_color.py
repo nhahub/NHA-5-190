@@ -277,3 +277,10 @@ def test_color_inspect_save_consistency_manual_override_reanalyze_and_isolation(
             headers=_csrf(csrf_a),
         )
         assert sky.status_code == 422
+
+        # 8. Garment-focused color_extractor_version stays accepted in 1,214-feature contract
+        fresh_items = isolated_app.state.db.list_items(reg_a.json()["user"]["id"])
+        builder = isolated_app.state.adapter._build_pair_feature_builder(fresh_items)
+        assert builder is not None
+        assert saved_item["id"] in builder.items
+        assert ov_item["id"] in builder.items

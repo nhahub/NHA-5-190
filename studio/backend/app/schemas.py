@@ -675,6 +675,39 @@ class CatalogProductImportRequest(BaseModel):
 
 class CatalogProductStatusUpdateRequest(BaseModel):
     is_active: bool
+    review_status: Literal["verified", "needs_review", "rejected"] | None = None
+
+
+class CatalogBrandLinkOnlyReviewRequest(BaseModel):
+    link_only_status: Literal["approved_link_only", "needs_review", "inactive"]
+    link_only_review_basis: str = Field(default="", max_length=600)
+    egypt_origin_basis: str | None = Field(default=None, max_length=400)
+    terms_checked_at: str | None = Field(default=None, max_length=32)
+
+
+class CatalogLinkOnlyProductImportRequest(BaseModel):
+    brand_id: str = Field(min_length=2, max_length=64)
+    external_id: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=180)
+    product_url: str = Field(min_length=8, max_length=400)
+    image_url: str | None = Field(default=None, max_length=400)
+    source_category: str = Field(default="", max_length=120)
+    mapped_category: str = Field(min_length=1, max_length=64)
+    mapped_subcategory: str | None = Field(default=None, max_length=64)
+    color_name: str = Field(default="Unknown", max_length=64)
+    retailer_classification: Literal["menswear", "womenswear", "unisex", "unspecified"] = (
+        "unspecified"
+    )
+    price_amount: float | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, max_length=12)
+    price_excludes_delivery: bool = True
+    stock_status: Literal["unknown", "in_stock", "out_of_stock"] = "unknown"
+    review_status: Literal["verified", "needs_review", "rejected"] = "verified"
+    review_basis: str = Field(default="", max_length=500)
+    is_synthetic_fixture: bool = False
+    is_active: bool = True
+    source_provenance: str = Field(default="admin_link_only_import", max_length=160)
+    verified_at: str | None = None
 
 
 class WeatherForecastResponse(BaseModel):

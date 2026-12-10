@@ -898,6 +898,7 @@ export function UnifiedOutfitStudio({
 
                 {catalogMatches && (
                   <div
+                    data-testid="egyptian-brand-catalog-panel"
                     style={{
                       padding: 12,
                       borderRadius: 10,
@@ -905,8 +906,13 @@ export function UnifiedOutfitStudio({
                       border: "1px solid var(--border-subtle)",
                     }}
                   >
-                    <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>
-                      Independent Egyptian Online-Brand Matches
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 4 }}>
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>
+                        Independent Egyptian Local-Brand Links (Text-Only)
+                      </span>
+                      <span className="badge badge-demo">
+                        Text-only · No external photos
+                      </span>
                     </div>
                     <p style={{ margin: "0 0 8px", fontSize: 12.5, color: "var(--ink-muted)" }}>
                       {catalogMatches.message}
@@ -914,41 +920,90 @@ export function UnifiedOutfitStudio({
                     {catalogMatches.matches.length > 0 && (
                       <div style={{ display: "grid", gap: 8 }}>
                         {catalogMatches.matches.map((m) => (
-                          <div
+                          <article
                             key={m.product_id}
+                            data-testid="catalog-link-card"
                             style={{
-                              padding: 10,
+                              padding: 12,
                               borderRadius: 8,
                               background: "var(--surface-1)",
                               border: "1px solid var(--border-subtle)",
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              gap: 10,
-                              flexWrap: "wrap",
+                              display: "grid",
+                              gap: 6,
                             }}
                           >
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: 13 }}>
-                                {m.brand_name} — {m.title}
-                              </div>
-                              <div style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-                                {m.why_this_addition}
-                              </div>
-                            </div>
-                            <a
-                              href={m.source_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-sm"
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
+                                gap: 10,
+                                flexWrap: "wrap",
+                              }}
                             >
-                              View at {m.brand_name}
-                              <ExternalLink size={12} />
-                            </a>
-                          </div>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                                  {m.brand_name} — {m.title}
+                                </div>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                                  <span className="badge badge-wardiq">
+                                    {m.mapped_subcategory
+                                      ? `${m.mapped_category} · ${m.mapped_subcategory.replace("_", " ")}`
+                                      : m.mapped_category}
+                                  </span>
+                                  <span className="badge badge-demo">{m.color_name}</span>
+                                  {typeof m.category_structural_gain === "number" &&
+                                    m.category_structural_gain > 0 && (
+                                      <span className="badge badge-demo">
+                                        Category gap: +{m.category_structural_gain.toLocaleString()} structural combos
+                                      </span>
+                                    )}
+                                  {m.matched_variant.price_amount != null &&
+                                    m.matched_variant.currency && (
+                                      <span className="badge badge-demo tabular">
+                                        {m.matched_variant.price_amount.toLocaleString()}{" "}
+                                        {m.matched_variant.currency}
+                                        {m.matched_variant.price_excludes_delivery
+                                          ? " · excl. delivery"
+                                          : ""}
+                                      </span>
+                                    )}
+                                </div>
+                              </div>
+                              <a
+                                href={m.source_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-sm"
+                              >
+                                View on brand website
+                                <ExternalLink size={12} />
+                              </a>
+                            </div>
+                            <div style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
+                              {m.why_this_addition}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                              {m.website_confirmation_notice ||
+                                "Price, sizes and availability are confirmed on the brand's website."}{" "}
+                              · Checked on {m.checked_on || String(m.verified_at).slice(0, 10)} (
+                              {m.brand_domain})
+                            </div>
+                            {m.evaluation_note && (
+                              <div style={{ fontSize: 11.5, color: "var(--ink-muted)" }}>
+                                {m.evaluation_note}
+                              </div>
+                            )}
+                          </article>
                         ))}
                       </div>
                     )}
+                    <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--ink-muted)" }}>
+                      Full partner feeds and product photos remain <code>pending_review</code> (
+                      {catalogMatches.catalog_stats.pending_review_brands} candidate brands). Links
+                      are matched by verified category and colour attributes only, without visual
+                      compatibility scoring.
+                    </p>
                   </div>
                 )}
               </div>

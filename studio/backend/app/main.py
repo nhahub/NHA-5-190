@@ -86,7 +86,9 @@ from app.schemas import (
     AdminUserDetailResponse,
     AdminUserSummary,
     AuthSessionResponse,
+    CatalogBrandLinkOnlyReviewRequest,
     CatalogBrandUpsertRequest,
+    CatalogLinkOnlyProductImportRequest,
     CatalogProductImportRequest,
     CatalogProductStatusUpdateRequest,
     ChangePasswordRequest,
@@ -142,11 +144,14 @@ from app.seed_data import (
 from app.storage import PhotoStorage, StorageError, create_photo_storage
 from app.v2_catalog import (
     CatalogValidationError,
+    delete_catalog_product,
     import_catalog_products,
+    import_link_only_products,
     list_catalog_brands,
     match_catalog_products_to_gap,
     seed_candidate_brands,
     set_catalog_product_status,
+    update_brand_link_only_review,
     upsert_catalog_brand,
 )
 from app.v2_gap_analysis import analyze_reliable_wardrobe_gaps
@@ -2099,14 +2104,89 @@ def create_app(
         payload: CatalogProductStatusUpdateRequest,
         _admin: AuthContext = Depends(require_admin),
     ) -> dict[str, Any]:
-        updated = set_catalog_product_status(
-            db,
-            product_id=product_id,
-            status="active" if payload.is_active else "inactive",
-        )
+        try:
+            updated = set_catalog_product_status(
+                db,
+                product_id=product_id,
+                status="active" if payload.is_active else "inactive",
+                review_status=payload.review_status,
+            )
+        except CatalogValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         if updated is None:
             raise HTTPException(status_code=404, detail="Catalog product not found.")
         return updated
+
+    @app.delete("/api/admin/catalog/products/{product_id}")
+    def admin_delete_catalog_product(
+        product_id: str,
+        _admin: AuthContext = Depends(require_admin),
+    ) -> dict[str, Any]:
+        if not delete_catalog_product(db, product_id=product_id):
+            raise HTTPException(status_code=404, detail="Catalog product not found.")
+        return {"deleted": True, "product_id": product_id}
+
+    @app.post("/api/admin/catalog/brands/{brand_id}/link-only-review")
+    def admin_update_brand_link_only_review(
+        brand_id: str,
+        payload: CatalogBrandLinkOnlyReviewRequest,
+        _admin: AuthContext = Depends(require_admin),
+    ) -> dict[str, Any]:
+        try:
+            updated = update_brand_link_only_review(
+                db,
+                brand_id=brand_id,
+                link_only_status=payload.link_only_status,
+                link_only_review_basis=payload.link_only_review_basis,
+                egypt_origin_basis=payload.egypt_origin_basis,
+                terms_checked_at=payload.terms_checked_at,
+            )
+        except CatalogValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Catalog brand not found.")
+        return updated
+
+    @app.post("/api/admin/catalog/link-only/import")
+    def admin_import_link_only_product(
+        payload: CatalogLinkOnlyProductImportRequest,
+        _admin: AuthContext = Depends(require_admin),
+    ) -> dict[str, Any]:
+        ret_map = {
+            "menswear": "menswear",
+            "womenswear": "womenswear",
+            "unisex": "unisex",
+            "unspecified": "unknown",
+        }
+        product_dict = {
+            "external_id": payload.external_id,
+            "title": payload.title,
+            "source_url": payload.product_url,
+            "image_url": payload.image_url,
+            "source_category": payload.source_category or payload.mapped_category,
+            "mapped_category": payload.mapped_category,
+            "mapped_subcategory": payload.mapped_subcategory,
+            "color_name": payload.color_name,
+            "retailer_classification": ret_map[payload.retailer_classification],
+            "price_amount": payload.price_amount,
+            "currency": payload.currency,
+            "price_excludes_delivery": payload.price_excludes_delivery,
+            "stock_status": payload.stock_status,
+            "review_status": payload.review_status,
+            "review_basis": payload.review_basis,
+            "is_synthetic_fixture": payload.is_synthetic_fixture,
+            "status": "active" if payload.is_active else "inactive",
+            "source_provenance": payload.source_provenance,
+            "verified_at": payload.verified_at,
+        }
+        try:
+            return import_link_only_products(
+                db,
+                brand_id=payload.brand_id,
+                products=[product_dict],
+            )
+        except CatalogValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/weather")
     def get_weather_v2(

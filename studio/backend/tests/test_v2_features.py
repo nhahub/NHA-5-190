@@ -367,7 +367,7 @@ def test_v2_controlled_outfits_locks_conflicts_replace_exclusions_availability_a
             ]
         assert shown_count >= 2
         assert reason_count == 1
-        assert client_re.get("/api/health").json()["schema_version"] == 5
+        assert client_re.get("/api/health").json()["schema_version"] >= 7
 
 
 def test_v2_reliable_gap_analysis_cap_saturation_sparse_and_balanced(v2_app_factory) -> None:
