@@ -1,4 +1,5 @@
-"""Single backend pipeline adapter connecting WARDIQ M2/M3/M4 modules with explicit fallback labeling.
+"""Single backend pipeline adapter connecting WARDIQ M2/M3/M4 modules with explicit fallback
+labeling.
 
 Integration boundary:
 - M2 Color: `wardiq.clothing.color_extraction.extract_palette` (`wardiq.color.v1`)
@@ -6,7 +7,8 @@ Integration boundary:
   normalized via `wardiq.representation.clip_embeddings.normalize_embeddings`
 - M2 Category: manual confirmation by default; optional verified non-smoke ResNet-50
   via `WARDIQ_CATEGORY_CHECKPOINT`
-- M3 Candidate Generation: `wardiq.compatibility.candidate_generator` (`configs/m3/candidate_generation_v1.json`)
+- M3 Candidate Generation: `wardiq.compatibility.candidate_generator`
+  (`configs/m3/candidate_generation_v1.json`)
 - M3 Pairwise Features & Scoring: `wardiq.compatibility.pair_features.PairFeatureBuilder`
   (`configs/m3/pair_features_v1.json`, 1,214 features) -> provisional verified M3 Logistic
   Regression (`logistic_regression.joblib`) when present and verified, else
@@ -17,7 +19,8 @@ Integration boundary:
   preserving `None` (`null`) when no explicit garment evidence exists
 - M4 Rerank: `wardiq.personalization.rerank.rerank` (`configs/m4/rerank_v1.json`)
 - M4 Gap Analysis & WUS: `wardiq.personalization.gap_analysis.analyze_wardrobe_gaps`
-  (`configs/m4/gap_analysis_v1.json`) + `wardiq.personalization.wus_integration.score_gap_candidates`
+  (`configs/m4/gap_analysis_v1.json`) +
+  `wardiq.personalization.wus_integration.score_gap_candidates`
   (`configs/m4/wus.json`)
 """
 
@@ -33,9 +36,10 @@ from pathlib import Path
 from typing import Any
 
 import joblib
-import numpy as np
 from PIL import Image
 
+# Real WARDIQ modules from the team repository
+import wardiq
 from app.config import (
     CATEGORY_CHECKPOINT_ENV,
     OCCASIONS,
@@ -52,7 +56,7 @@ from app.garment_detector import (
     GarmentDetectionResult,
     get_garment_detector,
 )
-from app.image_service import name_lab_color, pick_primary_garment_swatch, rgb_to_hex
+from app.image_service import pick_primary_garment_swatch
 from app.schemas import (
     CapabilityStatusItem,
     GarmentItem,
@@ -67,12 +71,14 @@ from app.schemas import (
     TripPlanResponse,
     WardrobeGapSuggestion,
 )
-
-logger = logging.getLogger(__name__)
-
-# Real WARDIQ modules from the team repository
-import wardiq
-from wardiq.clothing.color_extraction import ColorConfig, extract_palette, lab_to_rgb
+from app.v2_candidate_coverage import (
+    StudioScoreCache,
+    build_fair_candidate_combinations,
+    compute_feedback_fingerprint,
+    compute_wardrobe_fingerprint,
+    explain_item_outfit_ineligibility,
+)
+from wardiq.clothing.color_extraction import ColorConfig
 from wardiq.compatibility.candidate_generator import (
     CandidateItem,
     generate_candidates,
@@ -95,15 +101,23 @@ from wardiq.personalization.gap_analysis import (
     load_gap_analysis_config,
 )
 from wardiq.personalization.preferences import FEEDBACK_VERSION, Preferences
+from wardiq.personalization.product_matching import build_product_matching_records
 from wardiq.personalization.rerank import (
     compare as compare_rerank,
+)
+from wardiq.personalization.rerank import (
     load_config as load_rerank_config,
+)
+from wardiq.personalization.rerank import (
     preferences_from_scores,
+)
+from wardiq.personalization.rerank import (
     rerank as wardiq_rerank,
 )
-from wardiq.personalization.product_matching import build_product_matching_records
 from wardiq.personalization.wus_integration import score_gap_candidates
 from wardiq.wardrobe.wus import load_config as load_wus_config
+
+logger = logging.getLogger(__name__)
 
 CATEGORY_LABELS = {str(c["id"]): str(c["label"]) for c in WARDIQ_CATEGORIES}
 OCCASION_LABELS = {o["id"]: o["label"] for o in OCCASIONS}
@@ -199,18 +213,24 @@ class WardiqPipelineAdapter:
         self.m3_lr_sha256: str | None = None
         self.m3_lr_note: str = (
             "Local M3 Logistic Regression artifact not found under "
-            "artifacts/m3/development_experiments/hayat_logistic_regression_v1/logistic_regression.joblib; "
+            "artifacts/m3/development_experiments/"
+            "hayat_logistic_regression_v1/logistic_regression.joblib; "
             "using WARDIQ rule_baseline (with CLIP) or LAB+category demo fallback."
         )
         resolved_lr = resolve_m3_lr_model_path(m3_lr_model_path)
         if resolved_lr is not None:
             self._try_load_m3_lr_model(resolved_lr)
+        self._score_cache = StudioScoreCache()
+
+    def invalidate_user_cache(self, user_id: str) -> int:
+        return self._score_cache.invalidate_user(user_id)
 
     def _try_load_category_checkpoint(self, checkpoint_path: str) -> None:
         lower = checkpoint_path.lower()
         if "smoke" in lower or "synthetic" in lower:
             self.category_checkpoint_note = (
-                f"Rejected '{checkpoint_path}': smoke-test or synthetic checkpoints are blocked from powering Studio."
+                f"Rejected '{checkpoint_path}': smoke-test or synthetic checkpoints are blocked "
+                "from powering Studio."
             )
             logger.warning(self.category_checkpoint_note)
             return
@@ -218,7 +238,8 @@ class WardiqPipelineAdapter:
         resolved = Path(checkpoint_path).expanduser().resolve()
         if not resolved.is_file():
             self.category_checkpoint_note = (
-                f"Configured WARDIQ_CATEGORY_CHECKPOINT not found at '{resolved}'; falling back to manual categorization."
+                f"Configured WARDIQ_CATEGORY_CHECKPOINT not found at '{resolved}'; falling back "
+                "to manual categorization."
             )
             logger.warning(self.category_checkpoint_note)
             return
@@ -229,12 +250,14 @@ class WardiqPipelineAdapter:
             net, classes, image_size = load_for_inference(str(resolved), device="cpu")
             self._category_model = (net, list(classes), int(image_size))
             self.category_checkpoint_note = (
-                f"Loaded verified ResNet-50 checkpoint from '{resolved.name}' ({len(classes)} classes); manual override remains enabled."
+                f"Loaded verified ResNet-50 checkpoint from '{resolved.name}' ({len(classes)} "
+                "classes); manual override remains enabled."
             )
         except Exception as exc:  # pragma: no cover
             self._category_model = None
             self.category_checkpoint_note = (
-                f"Failed to load checkpoint '{resolved.name}': {exc}. Falling back to manual categorization."
+                f"Failed to load checkpoint '{resolved.name}': {exc}. Falling back to manual "
+                "categorization."
             )
             logger.exception("Failed loading WARDIQ category checkpoint")
 
@@ -246,20 +269,29 @@ class WardiqPipelineAdapter:
             n_features = getattr(loaded, "n_features_in_", None)
             classes = list(getattr(loaded, "classes_", []))
             expected_dim = int(self.pair_feature_config["dimension"])
-            if n_features != expected_dim or classes != [0, 1] or not hasattr(loaded, "predict_proba"):
+            if (
+                n_features != expected_dim
+                or classes != [0, 1]
+                or not hasattr(loaded, "predict_proba")
+            ):
                 raise ValueError(
-                    f"Unexpected M3 LR model interface (n_features_in_={n_features}, classes_={classes})."
+                    f"Unexpected M3 LR model interface (n_features_in_={n_features}, "
+                    f"classes_={classes})."
                 )
             sha = _file_sha256(model_path)
             self._m3_lr_model = loaded
             self.m3_lr_model_path = model_path
             self.m3_lr_sha256 = sha
             self.m3_lr_note = (
-                f"Loaded provisional M3 Logistic Regression ({model_path.name}, sha256={sha[:12]}…, "
-                f"1,214 features via configs/m3/pair_features_v1.json). Probabilities are provisional "
+                f"Loaded provisional M3 Logistic Regression ({model_path.name}, "
+                f"sha256={sha[:12]}…, "
+                "1,214 features via configs/m3/pair_features_v1.json). Probabilities are "
+                "provisional "
                 "co-occurrence estimates pending calibration & team acceptance."
             )
-            logger.info("Loaded verified provisional M3 LR model from %s (sha256=%s)", model_path, sha[:12])
+            logger.info(
+                "Loaded verified provisional M3 LR model from %s (sha256=%s)", model_path, sha[:12]
+            )
         except Exception as exc:
             self._m3_lr_model = None
             self.m3_lr_model_path = None
@@ -296,33 +328,42 @@ class WardiqPipelineAdapter:
             return None, None
         return embedding, PINNED_CLIP_VERSION_TAG
 
-    def extract_color_features(self, image: Image.Image) -> dict[str, Any]:
-        """Run real `wardiq.clothing.color_extraction.extract_palette` on a garment photo."""
-        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
-        raw = extract_palette(rgb, config=self.color_config, region_method="full_image")
-        if raw.get("status") != "ok" or not raw.get("palette"):
-            raise ValueError(f"WARDIQ color extraction failed: {raw.get('failure_reason')}")
+    def extract_color_features(
+        self,
+        image: Image.Image,
+        *,
+        rgba_image: Image.Image | None = None,
+        has_transparency: bool = False,
+        selected_region_id: str | None = None,
+        crop_box: list[float] | None = None,
+        category_hint: str | None = None,
+        use_ml_segmentation: bool | None = None,
+    ) -> dict[str, Any]:
+        """Run garment-focused colour extraction delegating LAB clustering to frozen core."""
+        from app.ml_extensions.garment_color import extract_garment_focused_color
 
-        swatches: list[dict[str, Any]] = []
-        for entry in raw["palette"]:
-            lab_arr = np.array([entry["L"], entry["a"], entry["b"]], dtype=np.float64)
-            rgb_vals = lab_to_rgb(lab_arr)
-            swatches.append(
-                {
-                    "L": round(float(entry["L"]), 2),
-                    "a": round(float(entry["a"]), 2),
-                    "b": round(float(entry["b"]), 2),
-                    "proportion": round(float(entry["proportion"]), 4),
-                    "hex": rgb_to_hex(rgb_vals),
-                    "name": name_lab_color(float(entry["L"]), float(entry["a"]), float(entry["b"])),
-                }
-            )
-        primary = pick_primary_garment_swatch(swatches)
+        source = rgba_image if rgba_image is not None else image.convert("RGBA")
+        analysis = extract_garment_focused_color(
+            source,
+            color_config=self.color_config,
+            has_transparency=has_transparency,
+            selected_region_id=selected_region_id,
+            crop_box=crop_box,
+            category_hint=category_hint,
+            use_ml_segmentation=use_ml_segmentation,
+        )
         return {
-            "color_palette": swatches,
-            "dominant_color_name": primary["name"],
-            "dominant_color_hex": primary["hex"],
-            "color_extractor_version": str(raw["extractor_version"]),
+            "color_palette": analysis.color_palette,
+            "dominant_color_name": analysis.dominant_color_name,
+            "dominant_color_hex": analysis.dominant_color_hex,
+            "color_extractor_version": analysis.color_extractor_version,
+            "color_region_method": analysis.region_method,
+            "color_selection_mode": analysis.selection_mode,
+            "color_warnings": analysis.warnings,
+            "color_secondary": analysis.secondary_colors,
+            "color_is_multicolour": analysis.is_multicolour,
+            "color_crop_box": analysis.applied_bbox_norm,
+            "color_analysis": analysis.to_dict(),
         }
 
     def suggest_upload_metadata(
@@ -338,7 +379,9 @@ class WardiqPipelineAdapter:
         stem = Path(filename or "garment").stem
         cleaned = re.sub(r"[_-]+", " ", stem)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        if not cleaned or re.fullmatch(r"(img|dsc|pxl|photo|image|screenshot|wa)\s*\d*", cleaned, re.IGNORECASE):
+        if not cleaned or re.fullmatch(
+            r"(img|dsc|pxl|photo|image|screenshot|wa)\s*\d*", cleaned, re.IGNORECASE
+        ):
             cat_label = CATEGORY_LABELS.get(suggested_category or "", "Garment")
             suggested_name = f"{dominant_color_name} {cat_label}".strip()[:60]
         else:
@@ -350,11 +393,38 @@ class WardiqPipelineAdapter:
 
         lower = f"{cleaned} {suggested_category or ''}".lower()
         style_tags: list[str] = []
-        if any(k in lower for k in ("blazer", "trouser", "suit", "oxford", "blouse", "derby", "loafer", "tailored", "coat", "trench")):
+        if any(
+            k in lower
+            for k in (
+                "blazer",
+                "trouser",
+                "suit",
+                "oxford",
+                "blouse",
+                "derby",
+                "loafer",
+                "tailored",
+                "coat",
+                "trench",
+            )
+        ):
             style_tags.extend(["smart_casual", "tailored"])
         if any(k in lower for k in ("dress", "satin", "silk", "heel", "gown", "evening", "wrap")):
             style_tags.append("evening")
-        if any(k in lower for k in ("tee", "t-shirt", "jean", "denim", "sneaker", "hoodie", "polo", "chino", "casual")):
+        if any(
+            k in lower
+            for k in (
+                "tee",
+                "t-shirt",
+                "jean",
+                "denim",
+                "sneaker",
+                "hoodie",
+                "polo",
+                "chino",
+                "casual",
+            )
+        ):
             style_tags.extend(["casual", "relaxed"])
         if not style_tags:
             style_tags = ["casual", "smart_casual"]
@@ -376,7 +446,8 @@ class WardiqPipelineAdapter:
             "suggested_style_tags": style_tags,
             "suggested_season_tags": season_tags,
             "suggestion_note": (
-                "Heuristic suggestion from filename and CIE LAB color — confirm or adjust tags before saving."
+                "Heuristic suggestion from filename and CIE LAB color — confirm or adjust tags "
+                "before saving."
             ),
         }
 
@@ -475,6 +546,20 @@ class WardiqPipelineAdapter:
                 if math.isclose(prop_sum, 1.0, abs_tol=0.01):
                     palette_for_builder = cleaned
 
+            raw_color_ver = str(item.get("color_extractor_version") or "wardiq.color.v1")
+            # Studio garment-focused extraction delegates CIE LAB K-Means clustering directly to
+            # untouched core `wardiq.clothing.color_extraction.extract_palette` (wardiq.color.v1),
+            # so map its Studio provenance version to the core LAB_KMeans contract version.
+            contract_color_ver = (
+                "wardiq.color.v1"
+                if (
+                    raw_color_ver == "wardiq.color.v1"
+                    or raw_color_ver.endswith("+wardiq.color.v1")
+                    or raw_color_ver.startswith("studio.garment_color.")
+                    or raw_color_ver.startswith("studio.color_manual.")
+                )
+                else raw_color_ver
+            )
             record = {
                 "schema_version": "wardiq.pair-feature-item.v1",
                 "item_id": item["id"],
@@ -492,7 +577,7 @@ class WardiqPipelineAdapter:
                 },
                 "color": {
                     "model": "LAB_KMeans",
-                    "model_version": item.get("color_extractor_version") or "wardiq.color.v1",
+                    "model_version": contract_color_ver,
                     "palette": palette_for_builder,
                 },
                 "attributes": {
@@ -516,7 +601,9 @@ class WardiqPipelineAdapter:
             **fields,
         }
 
-    def _build_item_context_evidence(self, items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    def _build_item_context_evidence(
+        self, items: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
         """Map ONLY explicit item style_tags into WARDIQ ContextScorer evidence.
 
         Items with empty style_tags contribute NO evidence so `ContextScorer`
@@ -609,7 +696,9 @@ class WardiqPipelineAdapter:
         pref_profile, _report = engine.build(user_id, valid_events)
         return engine, pref_profile
 
-    def _identify_missing_core_categories(self, items: list[dict[str, Any]]) -> tuple[list[str], str]:
+    def _identify_missing_core_categories(
+        self, items: list[dict[str, Any]]
+    ) -> tuple[list[str], str]:
         present = {item["category"] for item in items}
         missing: list[str] = []
         if "footwear" not in present:
@@ -622,24 +711,40 @@ class WardiqPipelineAdapter:
 
         if not items:
             return ["top", "bottom", "footwear"], (
-                "Your wardrobe is empty. Upload Footwear plus either a Top & Bottom or a One-Piece / Dress "
+                "Your wardrobe is empty. Upload Footwear plus either a Top & Bottom or a "
+                "One-Piece / Dress "
                 "to unlock your first ranked outfits."
             )
 
         missing_labels = [CATEGORY_LABELS.get(c, c) for c in missing]
-        if "footwear" in missing and ("top" in present and "bottom" in present or "one_piece" in present):
+        if "footwear" in missing and (
+            "top" in present and "bottom" in present or "one_piece" in present
+        ):
             reason = (
-                "You have clothing ready to pair, but every WARDIQ outfit template requires Footwear. "
+                "You have clothing ready to pair, but every WARDIQ outfit template requires "
+                "Footwear. "
                 "Upload a pair of shoes to generate outfits immediately."
             )
-        elif "footwear" in present and "top" in present and "bottom" not in present and "one_piece" not in present:
+        elif (
+            "footwear" in present
+            and "top" in present
+            and "bottom" not in present
+            and "one_piece" not in present
+        ):
             reason = (
-                "Missing Bottom (or One-Piece / Dress): you already have Tops and Footwear, so uploading "
+                "Missing Bottom (or One-Piece / Dress): you already have Tops and Footwear, so "
+                "uploading "
                 "a Bottom will complete the Top + Bottom + Footwear template."
             )
-        elif "footwear" in present and "bottom" in present and "top" not in present and "one_piece" not in present:
+        elif (
+            "footwear" in present
+            and "bottom" in present
+            and "top" not in present
+            and "one_piece" not in present
+        ):
             reason = (
-                "Missing Top (or One-Piece / Dress): you already have Bottoms and Footwear, so uploading "
+                "Missing Top (or One-Piece / Dress): you already have Bottoms and Footwear, so "
+                "uploading "
                 "a Top will complete the Top + Bottom + Footwear template."
             )
         else:
@@ -692,17 +797,117 @@ class WardiqPipelineAdapter:
         *,
         saved_outfit_map: dict[str, str] | None = None,
         limit: int = 12,
+        offset: int = 0,
         view_mode: str = "model_rank",
         anchor_item_id: str | None = None,
+        locked_item_ids: list[str] | None = None,
+        include_gap: bool = True,
     ) -> RecommendationResponse:
         """Generate ranked outfits and wardrobe gap+WUS suggestions via WARDIQ M3/M4 modules."""
         resolved_view_mode = "more_variety" if view_mode == "more_variety" else "model_rank"
         saved_map = saved_outfit_map or {}
+        safe_offset = max(0, int(offset))
+        safe_limit = max(1, int(limit))
         item_by_id = {item["id"]: item for item in items}
         occasion_label = OCCASION_LABELS.get(occasion, occasion)
         anchor_item = item_by_id.get(anchor_item_id) if anchor_item_id else None
         resolved_anchor_id = anchor_item["id"] if anchor_item else None
         resolved_anchor_name = anchor_item["name"] if anchor_item else None
+        locked_tuple = tuple(sorted(set(locked_item_ids or [])))
+
+        model_cache_ver = (
+            f"lr:{(self.m3_lr_sha256 or 'none')[:12]}|"
+            f"cand:{self.candidate_rules['config_version']}|"
+            f"rerank:{self.rerank_config.config_ref}"
+        )
+        wardrobe_fp = compute_wardrobe_fingerprint(items)
+        feedback_fp = compute_feedback_fingerprint(feedback_events)
+        rec_cache_key = (
+            user_id,
+            wardrobe_fp,
+            feedback_fp,
+            occasion,
+            model_cache_ver,
+            resolved_view_mode,
+            resolved_anchor_id or "",
+            locked_tuple,
+            bool(include_gap),
+        )
+
+        def _slice_cached_response(cached: dict[str, Any]) -> RecommendationResponse:
+            full_list: list[RankedOutfitResponse] = cached["ordered_outfits"]
+            page = full_list[safe_offset : safe_offset + safe_limit]
+            hydrated_page: list[RankedOutfitResponse] = []
+            seen_piece_ids: set[str] = set()
+            for idx_in_page, o in enumerate(page, start=safe_offset + 1):
+                saved_rec = saved_map.get(o.outfit_id)
+                rep_names = [p.name for p in o.pieces if p.id in seen_piece_ids]
+                for p in o.pieces:
+                    seen_piece_ids.add(p.id)
+                hydrated_page.append(
+                    o.model_copy(
+                        update={
+                            "display_rank": idx_in_page,
+                            "is_saved": saved_rec is not None,
+                            "saved_outfit_record_id": saved_rec,
+                            "repeated_garment_names": rep_names,
+                        }
+                    )
+                )
+
+            shown_sets = [{p.id for p in o.pieces} for o in hydrated_page]
+            pair_shared: list[int] = []
+            pair_jacc: list[float] = []
+            for i in range(len(shown_sets)):
+                for j in range(i + 1, len(shown_sets)):
+                    inter = len(shown_sets[i] & shown_sets[j])
+                    union = len(shown_sets[i] | shown_sets[j])
+                    pair_shared.append(inter)
+                    pair_jacc.append(inter / union if union else 0.0)
+            variety_metrics = {
+                "unique_outfit_ids": len({o.outfit_id for o in hydrated_page}),
+                "unique_garments_shown": len(seen_piece_ids),
+                "total_wardrobe_items": len(items),
+                "avg_shared_garments_per_pair": round(sum(pair_shared) / len(pair_shared), 2)
+                if pair_shared
+                else 0.0,
+                "avg_jaccard_overlap": round(sum(pair_jacc) / len(pair_jacc), 3)
+                if pair_jacc
+                else 0.0,
+            }
+            cov = dict(cached["coverage_meta"])
+            eligible_core = max(1, int(cov.get("eligible_core_items", len(items))))
+            cov["displayed_covered_items"] = len(seen_piece_ids)
+            cov["displayed_coverage_ratio"] = round(len(seen_piece_ids) / eligible_core, 4)
+            cov["cache_hit"] = bool(cached.get("_from_cache", False))
+
+            return RecommendationResponse(
+                user_id=user_id,
+                occasion=occasion,
+                occasion_label=occasion_label,
+                scoring_label=cached["scoring_label"],
+                total_valid_candidates=len(full_list),
+                returned_count=len(hydrated_page),
+                outfits=hydrated_page,
+                gap=cached["gap"],
+                empty_reason=cached["empty_reason"],
+                missing_categories=cached["missing_categories"],
+                pipeline_summary=cached["pipeline_summary"],
+                rerank_summary=cached["rerank_summary"],
+                display_mode=resolved_view_mode,
+                display_mode_label=cached["display_mode_label"],
+                display_mode_note=cached["display_mode_note"],
+                variety_metrics=variety_metrics,
+                anchor_item_id=resolved_anchor_id,
+                anchor_item_name=resolved_anchor_name,
+                offset=safe_offset,
+                has_more=(safe_offset + len(hydrated_page)) < len(full_list),
+                coverage_meta=cov,
+            )
+
+        cached_hit = self._score_cache.get_rec(rec_cache_key)
+        if cached_hit is not None:
+            return _slice_cached_response({**cached_hit, "_from_cache": True})
 
         candidate_items = [
             CandidateItem(
@@ -718,23 +923,56 @@ class WardiqPipelineAdapter:
             for item in items
         ]
 
+        explicit_combos, coverage_meta = build_fair_candidate_combinations(
+            items,
+            self.candidate_rules,
+            max_candidates=250,
+            anchor_item_id=resolved_anchor_id,
+            locked_item_ids=list(locked_tuple) if locked_tuple else None,
+        )
+
         gen_result = generate_candidates(
             candidate_items,
             rules=self.candidate_rules,
             target_split="inference",
             seed=42,
             max_candidates=250,
+            explicit_combinations=explicit_combos,
         )
 
         pair_builder = self._build_pair_feature_builder(items)
-        gap_suggestion = self.analyze_gaps(user_id=user_id, items=items)
+        if include_gap:
+            gap_items = items
+            if len(items) > 40:
+                by_c: dict[str, list[dict[str, Any]]] = {}
+                for it in items:
+                    by_c.setdefault(it["category"], []).append(it)
+                gap_items = [x for pool in by_c.values() for x in pool[:6]]
+            gap_suggestion = self.analyze_gaps(user_id=user_id, items=gap_items)
+        else:
+            gap_suggestion = WardrobeGapSuggestion(
+                has_gap=False,
+                recommended_category=None,
+                headline="Gap analysis deferred",
+                plain_explanation="Skipped during controlled outfit scoring.",
+                unlocked_combinations=0,
+                baseline_combinations=0,
+                projected_combinations=0,
+                unlocked_templates=[],
+                source_label="Deferred",
+                source_module="studio.v2_outfit_controls",
+            )
 
         if not gen_result.valid_candidates:
             missing_cats, empty_reason = self._identify_missing_core_categories(items)
+            if anchor_item is not None:
+                anchor_reason = explain_item_outfit_ineligibility(anchor_item, items)
+                if anchor_reason:
+                    empty_reason = anchor_reason
             pipeline_summary = self._build_pipeline_summary(
-                dominant_pair_mode="m3_lr" if (self.m3_lr_active and pair_builder.items) else (
-                    "rule_baseline" if pair_builder.items else "demo_lab_category"
-                )
+                dominant_pair_mode="m3_lr"
+                if (self.m3_lr_active and pair_builder.items)
+                else ("rule_baseline" if pair_builder.items else "demo_lab_category")
             )
             return RecommendationResponse(
                 user_id=user_id,
@@ -751,6 +989,16 @@ class WardiqPipelineAdapter:
                 missing_categories=missing_cats,
                 pipeline_summary=pipeline_summary,
                 rerank_summary=None,
+                anchor_item_id=resolved_anchor_id,
+                anchor_item_name=resolved_anchor_name,
+                offset=safe_offset,
+                has_more=False,
+                coverage_meta={
+                    **coverage_meta,
+                    "displayed_covered_items": 0,
+                    "displayed_coverage_ratio": 0.0,
+                    "cache_hit": False,
+                },
             )
 
         outfits_map = {cand.outfit_id: list(cand.item_ids) for cand in gen_result.valid_candidates}
@@ -783,38 +1031,66 @@ class WardiqPipelineAdapter:
             def prob_fn(left_id: str, right_id: str) -> float:
                 left = item_by_id[left_id]
                 right = item_by_id[right_id]
-                cat_rule = self._category_pair_rule_score(left["category"], right["category"])
-                color_harm = self._lab_color_harmony(
-                    left.get("color_palette", []), right.get("color_palette", [])
+                a_id, b_id = (left_id, right_id) if left_id <= right_id else (right_id, left_id)
+                a_it, b_it = item_by_id[a_id], item_by_id[b_id]
+                pair_cache_key = (
+                    a_id,
+                    b_id,
+                    str(a_it.get("updated_at") or ""),
+                    str(b_it.get("updated_at") or ""),
+                    str(a_it.get("category") or ""),
+                    str(b_it.get("category") or ""),
+                    str(a_it.get("dominant_color_hex") or ""),
+                    str(b_it.get("dominant_color_hex") or ""),
+                    bool(a_id in pair_builder.items and b_id in pair_builder.items),
+                    model_cache_ver,
                 )
-
-                both_verified_features = (
-                    left_id in pair_builder.items and right_id in pair_builder.items
-                )
-                if both_verified_features and self.m3_lr_active:
-                    vec = pair_builder.transform_pair(left_id, right_id)
-                    prob = float(self._m3_lr_model.predict_proba(vec.reshape(1, -1))[0, 1])
-                    outfit_pair_modes.add("m3_lr")
-                elif both_verified_features:
-                    vec = pair_builder.transform_pair(left_id, right_id)
-                    ps = score_pair_features(
-                        feature_names=self.pair_feature_names,
-                        feature_values=vec.tolist(),
-                    )
-                    if ps.score is not None:
-                        prob = float(ps.score)
-                        outfit_pair_modes.add("rule_baseline")
-                    else:
-                        prob = 0.58 * color_harm + 0.42 * cat_rule if color_harm is not None else 0.5 * 0.72 + 0.5 * cat_rule
-                        outfit_pair_modes.add("demo_lab_category")
+                cached_pair = self._score_cache.get_pair(pair_cache_key)
+                if cached_pair is not None:
+                    prob, color_harm, cat_rule, mode_used = cached_pair
+                    outfit_pair_modes.add(mode_used)
                 else:
-                    if color_harm is not None:
-                        prob = 0.58 * color_harm + 0.42 * cat_rule
-                    else:
-                        prob = 0.50 * 0.72 + 0.50 * cat_rule
-                    outfit_pair_modes.add("demo_lab_category")
+                    cat_rule = self._category_pair_rule_score(left["category"], right["category"])
+                    color_harm = self._lab_color_harmony(
+                        left.get("color_palette", []), right.get("color_palette", [])
+                    )
 
-                prob = round(max(0.0, min(1.0, prob)), 4)
+                    both_verified_features = (
+                        left_id in pair_builder.items and right_id in pair_builder.items
+                    )
+                    if both_verified_features and self.m3_lr_active:
+                        vec = pair_builder.transform_pair(left_id, right_id)
+                        prob = float(self._m3_lr_model.predict_proba(vec.reshape(1, -1))[0, 1])
+                        mode_used = "m3_lr"
+                    elif both_verified_features:
+                        vec = pair_builder.transform_pair(left_id, right_id)
+                        ps = score_pair_features(
+                            feature_names=self.pair_feature_names,
+                            feature_values=vec.tolist(),
+                        )
+                        if ps.score is not None:
+                            prob = float(ps.score)
+                            mode_used = "rule_baseline"
+                        else:
+                            prob = (
+                                0.58 * color_harm + 0.42 * cat_rule
+                                if color_harm is not None
+                                else 0.5 * 0.72 + 0.5 * cat_rule
+                            )
+                            mode_used = "demo_lab_category"
+                    else:
+                        if color_harm is not None:
+                            prob = 0.58 * color_harm + 0.42 * cat_rule
+                        else:
+                            prob = 0.50 * 0.72 + 0.50 * cat_rule
+                        mode_used = "demo_lab_category"
+
+                    prob = round(max(0.0, min(1.0, prob)), 4)
+                    outfit_pair_modes.add(mode_used)
+                    self._score_cache.set_pair(
+                        pair_cache_key, (prob, color_harm, cat_rule, mode_used)
+                    )
+
                 pid = f"{left_id}|{right_id}"
                 pair_detail_cache[pid] = PairwiseBreakdown(
                     pair_id=pid,
@@ -855,7 +1131,10 @@ class WardiqPipelineAdapter:
 
             if "m3_lr" in outfit_pair_modes and len(outfit_pair_modes) == 1:
                 outfit_compat_mode = "m3_lr"
-            elif "rule_baseline" in outfit_pair_modes and "demo_lab_category" not in outfit_pair_modes:
+            elif (
+                "rule_baseline" in outfit_pair_modes
+                and "demo_lab_category" not in outfit_pair_modes
+            ):
                 outfit_compat_mode = "rule_baseline"
             else:
                 outfit_compat_mode = "demo_lab_category"
@@ -887,7 +1166,10 @@ class WardiqPipelineAdapter:
             ]
             provenance: RunIdentity = {
                 "code_revision": "studio-integration",
-                "config_ref": f"configs/m3/candidate_generation_v1.json@{self.candidate_rules['config_version']}",
+                "config_ref": (
+                    "configs/m3/candidate_generation_v1.json@"
+                    f"{self.candidate_rules['config_version']}"
+                ),
                 "model_version": model_tag,
                 "cache_version": "wardiq-studio-sqlite-v3",
             }
@@ -956,18 +1238,24 @@ class WardiqPipelineAdapter:
             "bag": 4,
         }
 
-        pool_cap = max(limit * 6, 80) if (resolved_view_mode == "more_variety" or resolved_anchor_id) else limit
+        pool_cap = len(personalized)
         ranked_pool: list[RankedOutfitResponse] = []
         for entry in personalized:
             if entry["new_rank"] is None or entry["final_score"] is None:
                 continue
             oid = entry["original"]["outfit_id"]
             det = candidate_details[oid]
-            if resolved_anchor_id and resolved_anchor_id not in [p["id"] for p in det["pieces_raw"]]:
+            if resolved_anchor_id and resolved_anchor_id not in [
+                p["id"] for p in det["pieces_raw"]
+            ]:
                 continue
             compatibility = round(float(entry["original"]["ocs"] or 0.0), 4)
             context_val = entry["context_score"]
-            preference = round(float(entry["preference_score"]), 4) if entry["preference_score"] is not None else None
+            preference = (
+                round(float(entry["preference_score"]), 4)
+                if entry["preference_score"] is not None
+                else None
+            )
             final_score = round(float(entry["final_score"]), 4)
             pref_method = str(det["pref_res"]["method"])
             feedback_action = latest_outfit_action.get(oid)
@@ -990,9 +1278,7 @@ class WardiqPipelineAdapter:
                 )
 
             ctx_status = str(det["context_res"].get("status", "unavailable"))
-            ctx_source = (
-                f"Connected: wardiq.personalization.context ({self.context_config_ref})"
-            )
+            ctx_source = f"Connected: wardiq.personalization.context ({self.context_config_ref})"
             weights_used = self._renormalized_rerank_weights(preference, context_val)
             ordered_pieces = sorted(
                 det["pieces_raw"],
@@ -1030,7 +1316,10 @@ class WardiqPipelineAdapter:
                         preference_method=pref_method,
                         preference_source="Connected: wardiq.personalization.preferences",
                         final=final_score,
-                        final_source=f"Connected: wardiq.personalization.rerank ({self.rerank_config.config_ref})",
+                        final_source=(
+                            "Connected: wardiq.personalization.rerank "
+                            f"({self.rerank_config.config_ref})"
+                        ),
                         weights_used=weights_used,
                     ),
                     feedback_action=feedback_action,
@@ -1056,6 +1345,7 @@ class WardiqPipelineAdapter:
                 break
 
         if resolved_view_mode == "more_variety" and len(ranked_pool) > 1:
+            variety_budget = min(len(ranked_pool), max(safe_offset + safe_limit, 60))
             selected: list[RankedOutfitResponse] = [ranked_pool[0]]
             remaining: list[RankedOutfitResponse] = list(ranked_pool[1:])
             piece_counts: dict[str, int] = {}
@@ -1063,7 +1353,7 @@ class WardiqPipelineAdapter:
                 piece_counts[p.id] = piece_counts.get(p.id, 0) + 1
             selected_sets: list[set[str]] = [{p.id for p in ranked_pool[0].pieces}]
 
-            while remaining and len(selected) < limit:
+            while remaining and len(selected) < variety_budget:
                 best_idx = 0
                 best_key: tuple[float, int, str] | None = None
                 for idx, cand_outfit in enumerate(remaining):
@@ -1077,8 +1367,11 @@ class WardiqPipelineAdapter:
                         if c_set
                         else 0.0
                     )
-                    # Studio-only display heuristic: balance untouched ML final score against garment repetition
-                    display_obj = float(cand_outfit.scores.final) - (0.16 * max_jacc) - (0.05 * avg_repeat)
+                    # Studio-only display heuristic: balance untouched ML final score against
+                    # garment repetition
+                    display_obj = (
+                        float(cand_outfit.scores.final) - (0.16 * max_jacc) - (0.05 * avg_repeat)
+                    )
                     cand_key = (-display_obj, cand_outfit.rank, cand_outfit.outfit_id)
                     if best_key is None or cand_key < best_key:
                         best_key = cand_key
@@ -1089,49 +1382,25 @@ class WardiqPipelineAdapter:
                 selected_sets.append(picked_set)
                 for pid in picked_set:
                     piece_counts[pid] = piece_counts.get(pid, 0) + 1
-            ranked_outfits = selected
+            ordered_outfits = selected + remaining
         else:
-            ranked_outfits = ranked_pool[:limit]
-
-        # Annotate display_rank (preserving original ML rank) & repeated garments across earlier displayed cards
-        seen_piece_ids: set[str] = set()
-        for disp_idx, outfit in enumerate(ranked_outfits, start=1):
-            outfit.display_rank = disp_idx
-            outfit.repeated_garment_names = [
-                p.name for p in outfit.pieces if p.id in seen_piece_ids
-            ]
-            for p in outfit.pieces:
-                seen_piece_ids.add(p.id)
-
-        shown_sets = [{p.id for p in o.pieces} for o in ranked_outfits]
-        pair_shared: list[int] = []
-        pair_jacc: list[float] = []
-        for i in range(len(shown_sets)):
-            for j in range(i + 1, len(shown_sets)):
-                inter = len(shown_sets[i] & shown_sets[j])
-                union = len(shown_sets[i] | shown_sets[j])
-                pair_shared.append(inter)
-                pair_jacc.append(inter / union if union else 0.0)
-
-        variety_metrics = {
-            "unique_outfit_ids": len({o.outfit_id for o in ranked_outfits}),
-            "unique_garments_shown": len(seen_piece_ids),
-            "total_wardrobe_items": len(items),
-            "avg_shared_garments_per_pair": round(sum(pair_shared) / len(pair_shared), 2) if pair_shared else 0.0,
-            "avg_jaccard_overlap": round(sum(pair_jacc) / len(pair_jacc), 3) if pair_jacc else 0.0,
-        }
+            ordered_outfits = ranked_pool
 
         if resolved_view_mode == "more_variety":
             display_mode_label = "More variety (Studio display order)"
             display_mode_note = (
-                "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates to reduce repeated "
-                "garments across consecutive cards. Original ML model ranks and scores remain unchanged."
+                "Studio-only display heuristic selecting from valid WARDIQ M3/M4 candidates to "
+                "reduce repeated "
+                "garments across consecutive cards. Original ML model ranks and scores remain "
+                "unchanged."
             )
         else:
             display_mode_label = "WARDIQ Model Rank (M3/M4)"
             display_mode_note = (
-                "Exact WARDIQ M4 rerank order (0.6 compatibility / 0.3 preference / 0.1 context, renormalized "
-                "when signals are null). High-scoring anchor garments may appear in multiple valid combinations."
+                "Exact WARDIQ M4 rerank order (0.6 compatibility / 0.3 preference / 0.1 context, "
+                "renormalized "
+                "when signals are null). High-scoring anchor garments may appear in multiple "
+                "valid combinations."
             )
 
         pipeline_summary = self._build_pipeline_summary(dominant_pair_mode=dominant_pair_mode)
@@ -1146,26 +1415,21 @@ class WardiqPipelineAdapter:
             "top_overlap_vs_m3": rerank_cmp.get("top_k_overlap"),
         }
 
-        return RecommendationResponse(
-            user_id=user_id,
-            occasion=occasion,
-            occasion_label=occasion_label,
-            scoring_label=self._scoring_banner_label(dominant_pair_mode),
-            total_valid_candidates=len(personalized),
-            returned_count=len(ranked_outfits),
-            outfits=ranked_outfits,
-            gap=gap_suggestion,
-            empty_reason=None,
-            missing_categories=[],
-            pipeline_summary=pipeline_summary,
-            rerank_summary=rerank_summary,
-            display_mode=resolved_view_mode,
-            display_mode_label=display_mode_label,
-            display_mode_note=display_mode_note,
-            variety_metrics=variety_metrics,
-            anchor_item_id=resolved_anchor_id,
-            anchor_item_name=resolved_anchor_name,
-        )
+        cache_payload = {
+            "ordered_outfits": ordered_outfits,
+            "scoring_label": self._scoring_banner_label(dominant_pair_mode),
+            "gap": gap_suggestion,
+            "empty_reason": None,
+            "missing_categories": [],
+            "pipeline_summary": pipeline_summary,
+            "rerank_summary": rerank_summary,
+            "display_mode_label": display_mode_label,
+            "display_mode_note": display_mode_note,
+            "coverage_meta": coverage_meta,
+            "_from_cache": False,
+        }
+        self._score_cache.set_rec(user_id, rec_cache_key, cache_payload)
+        return _slice_cached_response(cache_payload)
 
     def pick_today_outfit(
         self,
@@ -1181,7 +1445,9 @@ class WardiqPipelineAdapter:
         worn_today_outfit_id: str | None = None,
         avoided_colors: list[str] | None = None,
     ) -> TodayOutfitResponse:
-        """Select a fresh daily outfit from valid WARDIQ M3/M4 candidates without mutating ML scores."""
+        """Select a fresh daily outfit from valid WARDIQ M3/M4 candidates
+        without mutating ML scores.
+        """
         occasion_label = OCCASION_LABELS.get(occasion, occasion)
         rec = self.recommend(
             user_id=user_id,
@@ -1200,7 +1466,10 @@ class WardiqPipelineAdapter:
                 occasion_label=occasion_label,
                 weather=weather,
                 reason=rec.empty_reason
-                or "Add Footwear plus either a Top & Bottom or a One-Piece / Dress to generate today's outfit.",
+                or (
+                    "Add Footwear plus either a Top & Bottom or a One-Piece / Dress "
+                    "to generate today's outfit."
+                ),
                 weather_note=None,
                 avoided_recent_count=0,
                 total_candidates=0,
@@ -1218,7 +1487,8 @@ class WardiqPipelineAdapter:
         if weather:
             if tagged_item_count == 0:
                 weather_note = (
-                    f"Weather set to {weather.title()}, but none of your garments have season tags yet — "
+                    f"Weather set to {weather.title()}, but none of your garments have season "
+                    "tags yet — "
                     "add Warm/Mild/Cool/Rainy tags in Wardrobe to filter by weather."
                 )
             else:
@@ -1245,7 +1515,11 @@ class WardiqPipelineAdapter:
                 return 0
             return sum(1 for p in outfit.pieces if p.dominant_color_name.lower() in avoided_lower)
 
-        fresh = [o for o in candidates if o.outfit_id not in exclude_set and o.outfit_id not in recent_set]
+        fresh = [
+            o
+            for o in candidates
+            if o.outfit_id not in exclude_set and o.outfit_id not in recent_set
+        ]
         pool_exhausted = False
         used_pool = fresh
         if not used_pool:
@@ -1268,9 +1542,15 @@ class WardiqPipelineAdapter:
         picked_weather = _weather_match_ratio(picked)
         avoided_recent_count = sum(1 for o in candidates if o.outfit_id in recent_set)
 
-        reason_parts = [f"Picked WARDIQ Model Rank #{picked.model_rank or picked.rank} ({round(picked.scores.final * 100)}%)"]
+        reason_parts = [
+            f"Picked WARDIQ Model Rank #{picked.model_rank or picked.rank} "
+            f"({round(picked.scores.final * 100)}%)"
+        ]
         if avoided_recent_count > 0 and picked.outfit_id not in recent_set:
-            reason_parts.append(f"skips {avoided_recent_count} recently worn look{'s' if avoided_recent_count != 1 else ''}")
+            reason_parts.append(
+                f"skips {avoided_recent_count} recently worn "
+                f"look{'s' if avoided_recent_count != 1 else ''}"
+            )
         elif pool_exhausted:
             reason_parts.append("cycled through all fresh looks for this occasion")
         if weather and picked_weather is not None:
@@ -1341,10 +1621,19 @@ class WardiqPipelineAdapter:
                 new_items = len(piece_ids - packed_ids)
                 w_bonus = 0.0
                 if weather:
-                    tagged = [item_by_id[pid] for pid in piece_ids if pid in item_by_id and item_by_id[pid].get("season_tags")]
+                    tagged = [
+                        item_by_id[pid]
+                        for pid in piece_ids
+                        if pid in item_by_id and item_by_id[pid].get("season_tags")
+                    ]
                     if tagged:
-                        w_bonus = 0.10 * (sum(1 for it in tagged if weather in (it.get("season_tags") or [])) / len(tagged))
-                c_pen = 0.06 * sum(1 for p in o.pieces if p.dominant_color_name.lower() in avoided_lower)
+                        w_bonus = 0.10 * (
+                            sum(1 for it in tagged if weather in (it.get("season_tags") or []))
+                            / len(tagged)
+                        )
+                c_pen = 0.06 * sum(
+                    1 for p in o.pieces if p.dominant_color_name.lower() in avoided_lower
+                )
                 obj = float(o.scores.final) + w_bonus - (0.09 * new_items) - c_pen
                 return (-obj, o.rank, o.outfit_id)
 
@@ -1361,12 +1650,15 @@ class WardiqPipelineAdapter:
                 )
             )
 
-        category_order = {"outerwear": 0, "one_piece": 1, "top": 2, "bottom": 3, "footwear": 4, "bag": 5}
-        packing_items = [
-            GarmentItem(**item_by_id[pid])
-            for pid in packed_ids
-            if pid in item_by_id
-        ]
+        category_order = {
+            "outerwear": 0,
+            "one_piece": 1,
+            "top": 2,
+            "bottom": 3,
+            "footwear": 4,
+            "bag": 5,
+        }
+        packing_items = [GarmentItem(**item_by_id[pid]) for pid in packed_ids if pid in item_by_id]
         packing_items.sort(key=lambda it: (category_order.get(it.category, 9), it.name.lower()))
 
         total_piece_slots = sum(len(d.outfit.pieces) for d in daily_plan)
@@ -1375,18 +1667,23 @@ class WardiqPipelineAdapter:
 
         if not daily_plan:
             coverage_note = "Not enough compatible garments to assemble a trip capsule yet."
-            missing_note = "Upload Footwear plus either a Top & Bottom or a One-Piece / Dress first."
+            missing_note = (
+                "Upload Footwear plus either a Top & Bottom or a One-Piece / Dress first."
+            )
         else:
             coverage_note = (
-                f"Pack {len(packing_items)} versatile piece{'s' if len(packing_items) != 1 else ''} "
+                f"Pack {len(packing_items)} versatile "
+                f"piece{'s' if len(packing_items) != 1 else ''} "
                 f"for {len(daily_plan)} day{'s' if len(daily_plan) != 1 else ''} "
-                f"({unique_looks} distinct outfit{'s' if unique_looks != 1 else ''}, {reuse_ratio}× average piece reuse)."
+                f"({unique_looks} distinct outfit{'s' if unique_looks != 1 else ''}, "
+                f"{reuse_ratio}× average piece reuse)."
             )
             missing_note = (
                 f"{missing_days} day(s) could not be planned due to missing outfit combinations."
                 if missing_days > 0
                 else (
-                    "Some outfits repeat across days because your wardrobe has fewer distinct valid looks than trip days."
+                    "Some outfits repeat across days because your wardrobe has fewer distinct "
+                    "valid looks than trip days."
                     if unique_looks < len(daily_plan)
                     else None
                 )
@@ -1406,12 +1703,23 @@ class WardiqPipelineAdapter:
 
     def _scoring_banner_label(self, pair_mode: str) -> str:
         if pair_mode == "m3_lr":
-            return "Connected: WARDIQ M3 (Provisional LR + OCS) & M4 (Preferences, Context, Rerank, Gaps & WUS)"
+            return (
+                "Connected: WARDIQ M3 (Provisional LR + OCS) & "
+                "M4 (Preferences, Context, Rerank, Gaps & WUS)"
+            )
         if pair_mode == "rule_baseline":
-            return "Connected: WARDIQ M3 (Rule Baseline + OCS) & M4 (Preferences, Context, Rerank, Gaps & WUS)"
+            return (
+                "Connected: WARDIQ M3 (Rule Baseline + OCS) & "
+                "M4 (Preferences, Context, Rerank, Gaps & WUS)"
+            )
         if pair_mode == "m3_lr_mixed":
-            return "Hybrid: WARDIQ M3/M4 Pipeline + Demo Pairwise Fallback for items without CLIP embeddings"
-        return "Hybrid: WARDIQ M3/M4 Pipeline + Demo Pairwise Fallback (CLIP embeddings unavailable)"
+            return (
+                "Hybrid: WARDIQ M3/M4 Pipeline + Demo Pairwise Fallback "
+                "for items without CLIP embeddings"
+            )
+        return (
+            "Hybrid: WARDIQ M3/M4 Pipeline + Demo Pairwise Fallback (CLIP embeddings unavailable)"
+        )
 
     def _build_pipeline_summary(self, *, dominant_pair_mode: str) -> dict[str, str]:
         if dominant_pair_mode == "m3_lr":
@@ -1422,23 +1730,38 @@ class WardiqPipelineAdapter:
         elif dominant_pair_mode == "rule_baseline":
             pair_desc = "Connected: wardiq.compatibility.rule_baseline (pair_features_v1)"
         elif dominant_pair_mode == "m3_lr_mixed":
-            pair_desc = "Mixed: Provisional M3 LR on CLIP-embedded items + Demo fallback on legacy items"
+            pair_desc = (
+                "Mixed: Provisional M3 LR on CLIP-embedded items + Demo fallback on legacy items"
+            )
         else:
             pair_desc = "Demo fallback (LAB color harmony + WARDIQ category rules)"
 
         return {
             "candidate_generation": "Connected: wardiq.compatibility.candidate_generator",
-            "compatibility_aggregation": f"Connected: wardiq.compatibility.ocs (v{OCS_CONTRACT_VERSION})",
+            "compatibility_aggregation": (
+                f"Connected: wardiq.compatibility.ocs (v{OCS_CONTRACT_VERSION})"
+            ),
             "pairwise_scoring": pair_desc,
-            "context_scoring": f"Connected: wardiq.personalization.context ({self.context_config_ref})",
-            "preference_scoring": f"Connected: wardiq.personalization.preferences ({FEEDBACK_VERSION})",
-            "reranking": f"Connected: wardiq.personalization.rerank ({self.rerank_config.config_ref})",
+            "context_scoring": (
+                f"Connected: wardiq.personalization.context ({self.context_config_ref})"
+            ),
+            "preference_scoring": (
+                f"Connected: wardiq.personalization.preferences ({FEEDBACK_VERSION})"
+            ),
+            "reranking": (
+                f"Connected: wardiq.personalization.rerank ({self.rerank_config.config_ref})"
+            ),
             "gap_analysis": "Connected: wardiq.personalization.gap_analysis",
-            "wus_scoring": f"Connected: wardiq.personalization.wus_integration (configs/m4/wus.json@{self.wus_config['config_version']})",
+            "wus_scoring": (
+                "Connected: wardiq.personalization.wus_integration "
+                f"(configs/m4/wus.json@{self.wus_config['config_version']})"
+            ),
         }
 
     def analyze_gaps(self, user_id: str, items: list[dict[str, Any]]) -> WardrobeGapSuggestion:
-        """Run real `wardiq.personalization.gap_analysis` + `wardiq.personalization.wus_integration`."""
+        """Run real `wardiq.personalization.gap_analysis` and
+        `wardiq.personalization.wus_integration`.
+        """
         wardrobe_items = [
             CandidateItem(
                 item_id=item["id"],
@@ -1480,7 +1803,9 @@ class WardiqPipelineAdapter:
         wus_by_candidate_id = {
             rec["candidate_item_id"]: rec for rec in wus_bundle.get("records", [])
         }
-        product_records = build_product_matching_records(gap_payload, wus_records=wus_bundle["records"])
+        product_records = build_product_matching_records(
+            gap_payload, wus_records=wus_bundle["records"]
+        )
         wus_config_ref = str(wus_bundle["config_ref"])
 
         baseline = gap_result.baseline_useful_combinations
@@ -1495,24 +1820,32 @@ class WardiqPipelineAdapter:
             existing_count = top_gap.redundancy.existing_category_count
 
             if existing_count == 0:
-                status_phrase = f"You currently have no {CATEGORY_LABELS.get(cat, cat).lower()} in this wardrobe."
+                status_phrase = (
+                    f"You currently have no {CATEGORY_LABELS.get(cat, cat).lower()} in this "
+                    "wardrobe."
+                )
             else:
                 status_phrase = (
-                    f"You currently have {existing_count} {CATEGORY_LABELS.get(cat, cat).lower()} item(s), "
+                    f"You currently have {existing_count} {CATEGORY_LABELS.get(cat, cat).lower()} "
+                    "item(s), "
                     "below the redundancy limit."
                 )
 
             template_phrase = f" across {', '.join(templates)}" if templates else ""
             wus_val = top_wus.get("wus")
             wus_phrase = (
-                f" Provisional WUS score: {wus_val:.3f} ({top_wus.get('wus_status', 'partial')}, starting weights)."
+                f" Provisional WUS score: {wus_val:.3f} ({top_wus.get('wus_status', 'partial')}, "
+                "starting weights)."
                 if isinstance(wus_val, (int, float))
                 else ""
             )
             plain_explanation = (
-                f"{status_phrase} Simulating {friendly} (synthetic category candidate, not a real retail product) "
-                f"unlocks {unlocked} new valid outfit combination{'s' if unlocked != 1 else ''}{template_phrase}, "
-                f"growing your wardrobe from {baseline} to {baseline + unlocked} complete outfits.{wus_phrase}"
+                f"{status_phrase} Simulating {friendly} (synthetic category candidate, not a real "
+                "retail product) "
+                f"unlocks {unlocked} new valid outfit "
+                f"combination{'s' if unlocked != 1 else ''}{template_phrase}, "
+                f"growing your wardrobe from {baseline} to {baseline + unlocked} complete "
+                f"outfits.{wus_phrase}"
             )
 
             alternatives = []
@@ -1521,7 +1854,9 @@ class WardiqPipelineAdapter:
                 alternatives.append(
                     {
                         "category": alt.candidate_category,
-                        "label": CATEGORY_LABELS.get(alt.candidate_category, alt.candidate_category),
+                        "label": CATEGORY_LABELS.get(
+                            alt.candidate_category, alt.candidate_category
+                        ),
                         "unlocked_combinations": alt.evidence.incremental_useful_combinations,
                         "gap_score": alt.gap_score,
                         "existing_count": alt.redundancy.existing_category_count,
@@ -1531,16 +1866,24 @@ class WardiqPipelineAdapter:
                     }
                 )
 
-            existing_colors = [str(it.get("dominant_color_name", "")).strip() for it in items if it.get("dominant_color_name")]
+            existing_colors = [
+                str(it.get("dominant_color_name", "")).strip()
+                for it in items
+                if it.get("dominant_color_name")
+            ]
             neutral_palette = ["Black", "Navy", "Charcoal", "Beige", "White", "Cream"]
             color_counts: dict[str, int] = {}
             for col in existing_colors:
                 color_counts[col] = color_counts.get(col, 0) + 1
-            underrepresented_neutrals = [c for c in neutral_palette if color_counts.get(c, 0) <= 1][:3]
+            underrepresented_neutrals = [c for c in neutral_palette if color_counts.get(c, 0) <= 1][
+                :3
+            ]
             recommended_colors = underrepresented_neutrals or ["Black", "Navy", "Beige"]
             pairing_insight = (
-                f"Versatile tones ({', '.join(recommended_colors)}) complement your {len(items)}-piece "
-                f"wardrobe's CIE LAB palette and maximize reuse across the {unlocked} newly unlocked combinations "
+                f"Versatile tones ({', '.join(recommended_colors)}) complement your "
+                f"{len(items)}-piece "
+                f"wardrobe's CIE LAB palette and maximize reuse across the {unlocked} newly "
+                "unlocked combinations "
                 "(heuristic palette guidance, not a live retail product search)."
             )
 
@@ -1563,11 +1906,14 @@ class WardiqPipelineAdapter:
                     k: round(float(v), 4) for k, v in (top_wus.get("wus_components") or {}).items()
                 },
                 wus_contributions={
-                    k: round(float(v), 4) for k, v in (top_wus.get("wus_contributions") or {}).items()
+                    k: round(float(v), 4)
+                    for k, v in (top_wus.get("wus_contributions") or {}).items()
                 },
                 wus_missing=list(top_wus.get("wus_missing") or []),
                 source_label="Connected: WARDIQ M4 Gap Analysis + WUS",
-                source_module="wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration",
+                source_module=(
+                    "wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration"
+                ),
                 alternative_gaps=alternatives,
                 product_matching_records=product_records,
                 recommended_colors=recommended_colors,
@@ -1578,14 +1924,16 @@ class WardiqPipelineAdapter:
         if "footwear" not in present:
             headline = "Start by adding Footwear"
             explanation = (
-                "Every WARDIQ outfit template requires footwear. Add shoes first, then pair them with "
+                "Every WARDIQ outfit template requires footwear. Add shoes first, then pair them "
+                "with "
                 "a dress (one-piece) or a top and bottom."
             )
             rec_cat = "footwear"
         elif "top" not in present and "one_piece" not in present:
             headline = "Add a Top or One-Piece"
             explanation = (
-                "Add a one-piece dress to unlock instant outfits with your footwear, or add a top and bottom."
+                "Add a one-piece dress to unlock instant outfits with your footwear, or add a top "
+                "and bottom."
             )
             rec_cat = "one_piece"
         elif "bottom" not in present and "one_piece" not in present:
@@ -1595,7 +1943,8 @@ class WardiqPipelineAdapter:
         else:
             headline = "Well-balanced core categories"
             explanation = (
-                f"Your wardrobe already generates {baseline} valid outfit combinations and every core "
+                f"Your wardrobe already generates {baseline} valid outfit combinations and every "
+                "core "
                 "template category has reached the redundancy threshold (3+ items)."
             )
             rec_cat = None
@@ -1619,7 +1968,9 @@ class WardiqPipelineAdapter:
             wus_contributions={},
             wus_missing=[],
             source_label="Connected: WARDIQ M4 Gap Analysis + WUS",
-            source_module="wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration",
+            source_module=(
+                "wardiq.personalization.gap_analysis + wardiq.personalization.wus_integration"
+            ),
             alternative_gaps=[],
         )
 
@@ -1634,30 +1985,48 @@ class WardiqPipelineAdapter:
             CapabilityStatusItem(
                 id="m2_color",
                 milestone="M2",
-                name="CIE LAB Color Extraction",
+                name="Garment-Focused CIE LAB Color Extraction",
                 status="connected_wardiq",
-                status_label="Rule-based / deterministic",
+                status_label="Rule-based + Studio localization",
                 mode_tag="rule_based",
-                module_or_provider="wardiq.clothing.color_extraction.extract_palette (wardiq.color.v1)",
-                detail="Extracts deterministic 5-color CIE LAB D65/2° palettes using WARDIQ default ColorConfig on every garment photo.",
+                module_or_provider=(
+                    "wardiq.clothing.color_extraction.extract_palette + "
+                    "studio.ml_extensions.garment_color"
+                ),
+                detail=(
+                    "Isolates the target garment via optional CPU SegFormer garment parsing "
+                    "(mattmdjaga/segformer_b2_clothes, non-commercial research weights, local "
+                    "cache fallback to border_foreground_v1) or user region/crop before running "
+                    "untouched WARDIQ CIE LAB D65/2° extraction."
+                ),
             ),
             CapabilityStatusItem(
                 id="m2_garment_clip",
                 milestone="M2",
                 name="Garment Screening & Pinned CLIP 512-d Embeddings",
-                status="connected_wardiq" if self._garment_detector.is_available else "waiting_artifact",
+                status="connected_wardiq"
+                if self._garment_detector.is_available
+                else "waiting_artifact",
                 status_label=(
                     "Trained (zero-shot CLIP)"
                     if self._garment_detector.is_available
                     else "Unavailable (model missing)"
                 ),
-                mode_tag="trained_provisional" if self._garment_detector.is_available else "unavailable",
-                module_or_provider=f"wardiq.representation.clip_embeddings ({self._garment_detector.source_description})",
+                mode_tag="trained_provisional"
+                if self._garment_detector.is_available
+                else "unavailable",
+                module_or_provider=(
+                    "wardiq.representation.clip_embeddings "
+                    f"({self._garment_detector.source_description})"
+                ),
                 detail=(
-                    "Screens uploads and extracts L2-normalized float32 512-d embeddings using pinned "
+                    "Screens uploads and extracts L2-normalized float32 512-d embeddings using "
+                    "pinned "
                     f"{PINNED_CLIP_MODEL_ID}@{PINNED_CLIP_REVISION[:12]} for pair_features_v1. "
-                    "Garment screening rejects < 35% confidence, marks 35%–72% as uncertain (asking for a clearer photo), "
-                    "and accepts >= 72% with manual category confirmation; cluttered backgrounds, folded clothes, or dim lighting can still yield uncertain results."
+                    "Garment screening rejects < 35% confidence, marks 35%–72% as uncertain "
+                    "(asking for a clearer photo), "
+                    "and accepts >= 72% with manual category confirmation; cluttered backgrounds, "
+                    "folded clothes, or dim lighting can still yield uncertain results."
                 ),
             ),
             CapabilityStatusItem(
@@ -1667,16 +2036,22 @@ class WardiqPipelineAdapter:
                 status="connected_wardiq",
                 status_label="Rule-based",
                 mode_tag="rule_based",
-                module_or_provider="wardiq.compatibility.candidate_generator + configs/m3/candidate_generation_v1.json",
-                detail="Generates structurally valid outfit templates, enforces mutual exclusions, and computes deterministic SHA-256 outfit IDs.",
+                module_or_provider=(
+                    "wardiq.compatibility.candidate_generator + "
+                    "configs/m3/candidate_generation_v1.json"
+                ),
+                detail=(
+                    "Generates structurally valid outfit templates, enforces mutual exclusions, "
+                    "and computes deterministic SHA-256 outfit IDs."
+                ),
             ),
             CapabilityStatusItem(
                 id="m3_pairwise",
                 milestone="M3",
                 name="Pairwise Compatibility Scoring C(i, j)",
-                status="connected_wardiq" if self.m3_lr_active else (
-                    "connected_wardiq" if self._garment_detector.is_available else "demo_rules"
-                ),
+                status="connected_wardiq"
+                if self.m3_lr_active
+                else ("connected_wardiq" if self._garment_detector.is_available else "demo_rules"),
                 status_label=(
                     "Trained (provisional, uncalibrated)"
                     if self.m3_lr_active
@@ -1692,7 +2067,8 @@ class WardiqPipelineAdapter:
                     else ("rule_based" if self._garment_detector.is_available else "demo_fallback")
                 ),
                 module_or_provider=(
-                    f"wardiq.compatibility.pair_features (1,214-d) + logistic_regression.joblib (sha256={(self.m3_lr_sha256 or '')[:12]})"
+                    "wardiq.compatibility.pair_features (1,214-d) + logistic_regression.joblib "
+                    f"(sha256={(self.m3_lr_sha256 or '')[:12]})"
                     if self.m3_lr_active
                     else "wardiq.compatibility.pair_features + wardiq.compatibility.rule_baseline"
                 ),
@@ -1700,8 +2076,10 @@ class WardiqPipelineAdapter:
                     self.m3_lr_note
                     if self.m3_lr_active
                     else (
-                        "Scores CLIP-embedded garments using WARDIQ pair_features_v1 + rule_baseline; "
-                        "falls back to LAB+category demo rules only for items missing CLIP embeddings."
+                        "Scores CLIP-embedded garments using WARDIQ pair_features_v1 + "
+                        "rule_baseline; "
+                        "falls back to LAB+category demo rules only for items missing CLIP "
+                        "embeddings."
                     )
                 ),
             ),
@@ -1712,8 +2090,13 @@ class WardiqPipelineAdapter:
                 status="connected_wardiq",
                 status_label="Rule-based",
                 mode_tag="rule_based",
-                module_or_provider=f"wardiq.compatibility.ocs.score_outfit (contract v{OCS_CONTRACT_VERSION})",
-                detail="Aggregates pairwise compatibility scores across relevant category pairs without silently dropping failures.",
+                module_or_provider=(
+                    f"wardiq.compatibility.ocs.score_outfit (contract v{OCS_CONTRACT_VERSION})"
+                ),
+                detail=(
+                    "Aggregates pairwise compatibility scores across relevant category pairs "
+                    "without silently dropping failures."
+                ),
             ),
             CapabilityStatusItem(
                 id="m4_preferences",
@@ -1722,8 +2105,13 @@ class WardiqPipelineAdapter:
                 status="connected_wardiq",
                 status_label="Rule-based (explicit feedback)",
                 mode_tag="rule_based",
-                module_or_provider=f"wardiq.personalization.preferences.Preferences ({FEEDBACK_VERSION})",
-                detail="Rebuilds per-user preferences from persisted Like/Dislike/Clear events and returns explicit null (None) when no evidence exists.",
+                module_or_provider=(
+                    f"wardiq.personalization.preferences.Preferences ({FEEDBACK_VERSION})"
+                ),
+                detail=(
+                    "Rebuilds per-user preferences from persisted Like/Dislike/Clear events "
+                    "and returns explicit null (None) when no evidence exists."
+                ),
             ),
             CapabilityStatusItem(
                 id="m4_context",
@@ -1732,9 +2120,12 @@ class WardiqPipelineAdapter:
                 status="connected_wardiq",
                 status_label="Rule-based (explicit tags)",
                 mode_tag="rule_based",
-                module_or_provider=f"wardiq.personalization.context.ContextScorer ({self.context_config_ref})",
+                module_or_provider=(
+                    f"wardiq.personalization.context.ContextScorer ({self.context_config_ref})"
+                ),
                 detail=(
-                    "Evaluates occasion and formality fit strictly from explicit garment style tags; "
+                    "Evaluates occasion and formality fit strictly from explicit garment style "
+                    "tags; "
                     "returns explicit null (None) whenever no evidence exists."
                 ),
             ),
@@ -1745,9 +2136,12 @@ class WardiqPipelineAdapter:
                 status="connected_wardiq",
                 status_label="Rule-based (provisional weights)",
                 mode_tag="rule_based",
-                module_or_provider=f"wardiq.personalization.rerank.rerank ({self.rerank_config.config_ref})",
+                module_or_provider=(
+                    f"wardiq.personalization.rerank.rerank ({self.rerank_config.config_ref})"
+                ),
                 detail=(
-                    "Combines M3 OCS, Preferences, and Context using configs/m4/rerank_v1.json (0.6/0.3/0.1), "
+                    "Combines M3 OCS, Preferences, and Context using configs/m4/rerank_v1.json "
+                    "(0.6/0.3/0.1), "
                     "excluding missing scores and renormalizing weights without imputation."
                 ),
             ),
@@ -1763,8 +2157,10 @@ class WardiqPipelineAdapter:
                     f"(configs/m4/wus.json@{self.wus_config['config_version']})"
                 ),
                 detail=(
-                    "Simulates synthetic category candidates (not real retail products), assesses category/embedding redundancy, "
-                    "computes unlocked outfit counts, and emits missing-evidence-safe WUS records using provisional starting weights."
+                    "Simulates synthetic category candidates (not real retail products), assesses "
+                    "category/embedding redundancy, "
+                    "computes unlocked outfit counts, and emits missing-evidence-safe WUS records "
+                    "using provisional starting weights."
                 ),
             ),
             CapabilityStatusItem(
@@ -1774,9 +2170,12 @@ class WardiqPipelineAdapter:
                 status="demo_rules",
                 status_label="Demo fallback (when CLIP absent)",
                 mode_tag="demo_fallback",
-                module_or_provider="studio/backend/app/pipeline_adapter.py (LAB harmony + WARDIQ category rules)",
+                module_or_provider=(
+                    "studio/backend/app/pipeline_adapter.py (LAB harmony + WARDIQ category rules)"
+                ),
                 detail=(
-                    "Used only for legacy or unembedded garments lacking a verified 512-d CLIP vector; "
+                    "Used only for legacy or unembedded garments lacking a verified 512-d CLIP "
+                    "vector; "
                     "newly uploaded and seeded garments with CLIP vectors use pair_features_v1."
                 ),
             ),
@@ -1784,14 +2183,18 @@ class WardiqPipelineAdapter:
                 id="m2_category_ckpt",
                 milestone="M2",
                 name="Garment Category Classifier (ResNet-50)",
-                status="connected_wardiq" if self.category_checkpoint_active else "waiting_artifact",
+                status="connected_wardiq"
+                if self.category_checkpoint_active
+                else "waiting_artifact",
                 status_label=(
                     "Trained (ResNet-50 + manual confirm)"
                     if self.category_checkpoint_active
                     else "Manual confirmation (model unavailable)"
                 ),
                 mode_tag="trained_provisional" if self.category_checkpoint_active else "manual",
-                module_or_provider="wardiq.clothing.resnet_category (env: WARDIQ_CATEGORY_CHECKPOINT)",
+                module_or_provider=(
+                    "wardiq.clothing.resnet_category (env: WARDIQ_CATEGORY_CHECKPOINT)"
+                ),
                 detail=self.category_checkpoint_note,
             ),
             CapabilityStatusItem(
@@ -1801,18 +2204,25 @@ class WardiqPipelineAdapter:
                 status="waiting_artifact",
                 status_label="Unavailable (awaiting artifact)",
                 mode_tag="unavailable",
-                module_or_provider="configs/m2/attribute_vocabulary_v1.json (masked in pair_features_v1)",
+                module_or_provider=(
+                    "configs/m2/attribute_vocabulary_v1.json (masked in pair_features_v1)"
+                ),
                 detail=(
-                    "No trained attribute checkpoint exists yet; pair_features_v1 masks unavailable attributes "
-                    "as unobserved (both_observed=0), matching the Polyvore LR training/validation distribution."
+                    "No trained attribute checkpoint exists yet; pair_features_v1 masks "
+                    "unavailable attributes "
+                    "as unobserved (both_observed=0), matching the Polyvore LR "
+                    "training/validation distribution."
                 ),
             ),
         ]
 
         waiting_list = [
-            "Approved non-smoke M2 ResNet-50 category checkpoint (hooked via WARDIQ_CATEGORY_CHECKPOINT; manual confirmation remains active).",
-            "Trained M2 Fashionpedia 35-attribute predictor checkpoint (currently masked as unobserved per pair_features_v1 contract).",
-            "Calibrated, team-accepted M3 compatibility model checkpoint (current M3 LR is verified provisional with uncalibrated co-occurrence probabilities).",
+            "Approved non-smoke M2 ResNet-50 category checkpoint (hooked via "
+            "WARDIQ_CATEGORY_CHECKPOINT; manual confirmation remains active).",
+            "Trained M2 Fashionpedia 35-attribute predictor checkpoint (currently masked as "
+            "unobserved per pair_features_v1 contract).",
+            "Calibrated, team-accepted M3 compatibility model checkpoint (current M3 LR is "
+            "verified provisional with uncalibrated co-occurrence probabilities).",
             "Approved production WUS weights and unified M5 orchestrator sign-off.",
         ]
 
@@ -1830,8 +2240,11 @@ class WardiqPipelineAdapter:
             capabilities=capabilities,
             waiting_on_team=waiting_list,
             m5_swap_instructions=(
-                "Studio routes all ML calls through WardiqPipelineAdapter in studio/backend/app/pipeline_adapter.py. "
-                "Drop in finalized M2 checkpoints (WARDIQ_CATEGORY_CHECKPOINT) or team-accepted M3 models "
-                "(WARDIQ_M3_LR_MODEL_PATH) without changing auth, SQLite ownership, or frontend API contracts."
+                "Studio routes all ML calls through WardiqPipelineAdapter in "
+                "studio/backend/app/pipeline_adapter.py. "
+                "Drop in finalized M2 checkpoints (WARDIQ_CATEGORY_CHECKPOINT) or team-accepted "
+                "M3 models "
+                "(WARDIQ_M3_LR_MODEL_PATH) without changing auth, SQLite ownership, or frontend "
+                "API contracts."
             ),
         )

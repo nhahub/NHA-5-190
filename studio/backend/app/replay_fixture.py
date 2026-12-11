@@ -5,10 +5,12 @@ Usage (from `studio/backend` with `<repo>/src` on PYTHONPATH or `wardiq` install
 
 Runs in an isolated temporary directory so it never touches any local database or uploads folder.
 Demonstrates:
-1. Garment photo upload validation, CLIP screening + 512-d embedding extraction, and LAB color extraction.
+1. Garment photo upload validation, CLIP screening + 512-d embedding extraction, and LAB color
+extraction.
 2. Ranked outfit generation through `GET /api/recommendations` using WARDIQ M3/M4 modules.
 3. Feedback-driven reranking via `POST /api/feedback` + `wardiq.personalization.rerank`.
-4. Wardrobe gap discovery + missing-evidence-safe WUS scoring via `wardiq.personalization.wus_integration`.
+4. Wardrobe gap discovery + missing-evidence-safe WUS scoring via
+`wardiq.personalization.wus_integration`.
 """
 
 from __future__ import annotations
@@ -96,7 +98,8 @@ def run_fixture_replay(fixture_path: Path = DEFAULT_FIXTURE_PATH) -> dict[str, A
             before_json = rec_before.json()
             assert len(before_json["outfits"]) >= 3, "Fixture must produce at least 3 valid outfits"
 
-            # Step 2: Dislike rank #1 and Like rank #last to demonstrate deterministic feedback reranking
+            # Step 2: Dislike rank #1 and Like rank #last to demonstrate deterministic feedback
+            # reranking
             initial_top_id = before_json["outfits"][0]["outfit_id"]
             promoted_target_id = before_json["outfits"][-1]["outfit_id"]
 
@@ -158,11 +161,18 @@ def run_fixture_replay(fixture_path: Path = DEFAULT_FIXTURE_PATH) -> dict[str, A
                 "versions": {
                     "git_commit": _git_head_short(REPO_ROOT),
                     "adapter_provider": adapter.PROVIDER_NAME,
-                    "candidate_generation_config": f"configs/m3/candidate_generation_v1.json@{adapter.candidate_rules['config_version']}",
-                    "pair_features_config": f"configs/m3/pair_features_v1.json@{adapter.pair_feature_config['version']}",
+                    "candidate_generation_config": (
+                        "configs/m3/candidate_generation_v1.json@"
+                        f"{adapter.candidate_rules['config_version']}"
+                    ),
+                    "pair_features_config": (
+                        f"configs/m3/pair_features_v1.json@{adapter.pair_feature_config['version']}"
+                    ),
                     "context_config": adapter.context_config_ref,
                     "rerank_config": adapter.rerank_config.config_ref,
-                    "gap_analysis_config": f"configs/m4/gap_analysis_v1.json@{adapter.gap_config['config_version']}",
+                    "gap_analysis_config": (
+                        f"configs/m4/gap_analysis_v1.json@{adapter.gap_config['config_version']}"
+                    ),
                     "wus_config": f"configs/m4/wus.json@{adapter.wus_config['config_version']}",
                     "clip_model": PINNED_CLIP_VERSION_TAG,
                     "m3_lr_active": adapter.m3_lr_active,
@@ -197,7 +207,9 @@ def run_fixture_replay(fixture_path: Path = DEFAULT_FIXTURE_PATH) -> dict[str, A
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Replay prepared wardrobe fixture through WARDIQ Studio API")
+    parser = argparse.ArgumentParser(
+        description="Replay prepared wardrobe fixture through WARDIQ Studio API"
+    )
     parser.add_argument("--fixture", default=str(DEFAULT_FIXTURE_PATH), help="Path to fixture JSON")
     args = parser.parse_args(argv)
     report = run_fixture_replay(Path(args.fixture).resolve())

@@ -26,7 +26,7 @@ import type {
   WeatherConditionMeta,
 } from "../types";
 import { OutfitCompareModal } from "./OutfitCompareModal";
-import { TodayOutfitCard } from "./TodayOutfitCard";
+import { UnifiedOutfitStudio } from "./UnifiedOutfitStudio";
 
 export interface RankMovementSummary {
   triggeredOutfitId: string;
@@ -62,6 +62,8 @@ interface RecommendationsViewProps {
   onNotify?: (msg: string) => void;
   onOpenUpload: (hintCategory?: string | null) => void;
   onRetry?: () => void;
+  onLoadMore?: () => void;
+  loadingMore?: boolean;
 }
 
 function pct(score: number): string {
@@ -93,6 +95,8 @@ export function RecommendationsView({
   onNotify,
   onOpenUpload,
   onRetry,
+  onLoadMore,
+  loadingMore = false,
 }: RecommendationsViewProps) {
   const [expandedPairs, setExpandedPairs] = useState<Record<string, boolean>>({});
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -180,12 +184,13 @@ export function RecommendationsView({
       </div>
 
       {!anchorItemId && (
-        <TodayOutfitCard
+        <UnifiedOutfitStudio
           occasion={occasion}
           occasionLabel={occasions.find((o) => o.id === occasion)?.label ?? occasion}
           weatherConditions={weatherConditions}
           categories={categories}
           wearSummary={wearSummary}
+          initialOutfit={data?.outfits[0] ?? null}
           savingOutfitId={savingOutfitId}
           onToggleSaveOutfit={onToggleSaveOutfit}
           onWearLogged={() => onWearLogged?.()}
@@ -212,21 +217,28 @@ export function RecommendationsView({
       )}
 
       {data && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-          <span className="badge badge-wardiq">Connected: WARDIQ M3 Templates &amp; OCS</span>
-          <span className="badge badge-wardiq">Connected: WARDIQ M4 Preferences, Context, Rerank &amp; WUS</span>
-          <span
-            className={`badge ${
-              (data.pipeline_summary.pairwise_scoring || "").toLowerCase().includes("demo")
-                ? "badge-demo"
-                : "badge-wardiq"
-            }`}
-          >
-            {data.pipeline_summary.pairwise_scoring || data.scoring_label}
-          </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+          <details style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+            <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+              Model &amp; scoring details
+            </summary>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <span className="badge badge-wardiq">Connected: WARDIQ M3 Templates &amp; OCS</span>
+              <span className="badge badge-wardiq">Connected: WARDIQ M4 Preferences, Context, Rerank &amp; WUS</span>
+              <span
+                className={`badge ${
+                  (data.pipeline_summary.pairwise_scoring || "").toLowerCase().includes("demo")
+                    ? "badge-demo"
+                    : "badge-wardiq"
+                }`}
+              >
+                {data.pipeline_summary.pairwise_scoring || data.scoring_label}
+              </span>
+            </div>
+          </details>
           <span style={{ fontSize: 12, color: "var(--ink-muted)", marginLeft: "auto" }} className="tabular">
             {loading ? "Refreshing recommendations… · " : ""}
-            Showing {data.returned_count} of {data.total_valid_candidates} valid candidate combinations
+            Showing {data.outfits.length} of {data.total_valid_candidates} valid candidate combinations
             {data.variety_metrics
               ? ` · ${data.variety_metrics.unique_garments_shown}/${data.variety_metrics.total_wardrobe_items} garments shown`
               : ""}
@@ -630,6 +642,20 @@ export function RecommendationsView({
                     </article>
                   );
                 })}
+              </div>
+            )}
+            {data && data.has_more && onLoadMore && (
+              <div style={{ marginTop: 14, display: "flex", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={loadingMore || loading}
+                  onClick={onLoadMore}
+                >
+                  {loadingMore
+                    ? "Loading more outfits…"
+                    : `Load more outfits (${data.outfits.length} of ${data.total_valid_candidates} shown)`}
+                </button>
               </div>
             )}
           </div>

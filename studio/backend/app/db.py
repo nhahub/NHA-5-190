@@ -1,4 +1,5 @@
-"""SQLite repository layer with strict per-user ownership, sessions, saved outfits, and admin audit trail.
+"""SQLite repository layer with strict per-user ownership, sessions, saved outfits, and admin audit
+trail.
 
 All SQL uses standard relational clauses and parameter placeholders so it translates
 cleanly to PostgreSQL for Azure deployment.
@@ -17,6 +18,8 @@ from uuid import uuid4
 from app.config import DB_PATH
 from app.migrations import get_schema_version, run_migrations
 from app.security import future_utc_iso, parse_utc_iso, utc_now, utc_now_iso
+
+_UNSET = object()
 
 
 class StudioDatabase:
@@ -65,15 +68,32 @@ class StudioDatabase:
             "default_occasion": row["default_occasion"],
             "preferred_occasions": json.loads(row["preferred_occasions_json"]),
             "style_preferences": json.loads(row["style_preferences_json"]),
-            "avoided_colors": json.loads(row["avoided_colors_json"]) if "avoided_colors_json" in keys and row["avoided_colors_json"] else [],
-            "onboarding_completed": bool(row["onboarding_completed"]) if "onboarding_completed" in keys else True,
+            "avoided_colors": json.loads(row["avoided_colors_json"])
+            if "avoided_colors_json" in keys and row["avoided_colors_json"]
+            else [],
+            "onboarding_completed": bool(row["onboarding_completed"])
+            if "onboarding_completed" in keys
+            else True,
+            "max_budget_egp": int(row["max_budget_egp"])
+            if "max_budget_egp" in keys and row["max_budget_egp"] is not None
+            else None,
+            "size_top": row["size_top"] if "size_top" in keys else None,
+            "size_bottom": row["size_bottom"] if "size_bottom" in keys else None,
+            "size_footwear": row["size_footwear"] if "size_footwear" in keys else None,
+            "shopping_preference": (
+                row["shopping_preference"]
+                if "shopping_preference" in keys and row["shopping_preference"]
+                else "no_preference"
+            ),
             "demo_template_id": row["demo_template_id"],
             "expires_at": row["expires_at"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "last_login_at": row["last_login_at"],
             "wardrobe_count": int(row["wardrobe_count"]) if "wardrobe_count" in keys else 0,
-            "saved_outfit_count": int(row["saved_outfit_count"]) if "saved_outfit_count" in keys else 0,
+            "saved_outfit_count": int(row["saved_outfit_count"])
+            if "saved_outfit_count" in keys
+            else 0,
             "feedback_count": int(row["feedback_count"]) if "feedback_count" in keys else 0,
             "active_sessions": int(row["active_sessions"]) if "active_sessions" in keys else 0,
         }
@@ -83,8 +103,12 @@ class StudioDatabase:
         return f"""
             SELECT
                 u.*,
-                (SELECT COUNT(*) FROM user_wardrobe_items w WHERE w.user_id = u.id) AS wardrobe_count,
-                (SELECT COUNT(*) FROM saved_outfits so WHERE so.user_id = u.id) AS saved_outfit_count,
+                (
+                    SELECT COUNT(*) FROM user_wardrobe_items w WHERE w.user_id = u.id
+                ) AS wardrobe_count,
+                (
+                    SELECT COUNT(*) FROM saved_outfits so WHERE so.user_id = u.id
+                ) AS saved_outfit_count,
                 (
                     SELECT COUNT(*) FROM (
                         SELECT f.target_id, f.action
@@ -130,7 +154,9 @@ class StudioDatabase:
         expires_at: str | None = None,
     ) -> dict[str, Any]:
         now = utc_now_iso()
-        pref_occ = preferred_occasions if preferred_occasions is not None else [default_occasion, "casual"]
+        pref_occ = (
+            preferred_occasions if preferred_occasions is not None else [default_occasion, "casual"]
+        )
         style_prefs = style_preferences if style_preferences is not None else []
         avoided = avoided_colors if avoided_colors is not None else []
         with self.connect() as conn:
@@ -194,32 +220,59 @@ class StudioDatabase:
         avoided_colors: list[str] | None = None,
         onboarding_completed: bool | None = None,
         demo_template_id: str | None = None,
+        max_budget_egp: Any = _UNSET,
+        size_top: Any = _UNSET,
+        size_bottom: Any = _UNSET,
+        size_footwear: Any = _UNSET,
+        shopping_preference: Any = _UNSET,
     ) -> dict[str, Any] | None:
         existing = self.get_user_by_id(user_id)
         if existing is None:
             return None
         new_name = name.strip() if name is not None else existing["name"]
-        new_default = default_occasion if default_occasion is not None else existing["default_occasion"]
+        new_default = (
+            default_occasion if default_occasion is not None else existing["default_occasion"]
+        )
         new_pref_occ = (
-            sorted(set(preferred_occasions)) if preferred_occasions is not None else existing["preferred_occasions"]
+            sorted(set(preferred_occasions))
+            if preferred_occasions is not None
+            else existing["preferred_occasions"]
         )
         new_style = (
-            sorted(set(style_preferences)) if style_preferences is not None else existing["style_preferences"]
+            sorted(set(style_preferences))
+            if style_preferences is not None
+            else existing["style_preferences"]
         )
         new_avoided = (
-            sorted(set(avoided_colors)) if avoided_colors is not None else existing["avoided_colors"]
+            sorted(set(avoided_colors))
+            if avoided_colors is not None
+            else existing["avoided_colors"]
         )
         new_onboarding = (
-            onboarding_completed if onboarding_completed is not None else existing["onboarding_completed"]
+            onboarding_completed
+            if onboarding_completed is not None
+            else existing["onboarding_completed"]
         )
         new_tpl = demo_template_id if demo_template_id is not None else existing["demo_template_id"]
+        new_budget = existing.get("max_budget_egp") if max_budget_egp is _UNSET else max_budget_egp
+        new_size_top = existing.get("size_top") if size_top is _UNSET else size_top
+        new_size_bottom = existing.get("size_bottom") if size_bottom is _UNSET else size_bottom
+        new_size_footwear = (
+            existing.get("size_footwear") if size_footwear is _UNSET else size_footwear
+        )
+        new_shopping_pref = (
+            existing.get("shopping_preference", "no_preference")
+            if shopping_preference is _UNSET
+            else shopping_preference
+        )
         with self.connect() as conn:
             conn.execute(
                 """
                 UPDATE users
                 SET name = ?, default_occasion = ?, preferred_occasions_json = ?,
                     style_preferences_json = ?, avoided_colors_json = ?, onboarding_completed = ?,
-                    demo_template_id = ?, updated_at = ?
+                    demo_template_id = ?, max_budget_egp = ?, size_top = ?, size_bottom = ?,
+                    size_footwear = ?, shopping_preference = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -230,6 +283,11 @@ class StudioDatabase:
                     json.dumps(new_avoided),
                     1 if new_onboarding else 0,
                     new_tpl,
+                    new_budget,
+                    new_size_top,
+                    new_size_bottom,
+                    new_size_footwear,
+                    new_shopping_pref,
                     utc_now_iso(),
                     user_id,
                 ),
@@ -246,7 +304,10 @@ class StudioDatabase:
     def update_last_login(self, user_id: str) -> None:
         now = utc_now_iso()
         with self.connect() as conn:
-            conn.execute("UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?", (now, now, user_id))
+            conn.execute(
+                "UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?",
+                (now, now, user_id),
+            )
 
     def promote_user_to_admin(self, user_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
@@ -259,11 +320,14 @@ class StudioDatabase:
     def count_active_admins(self) -> int:
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND account_kind = 'registered'"
+                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND "
+                "account_kind = 'registered'"
             ).fetchone()
             return int(row[0]) if row else 0
 
-    def disable_user_account(self, *, admin_user_id: str, target_user_id: str, reason: str) -> dict[str, Any]:
+    def disable_user_account(
+        self, *, admin_user_id: str, target_user_id: str, reason: str
+    ) -> dict[str, Any]:
         now = utc_now_iso()
         with self.connect() as conn:
             conn.execute(
@@ -284,7 +348,9 @@ class StudioDatabase:
             )
             conn.execute(
                 """
-                INSERT INTO admin_audit_events (id, admin_user_id, target_user_id, action, reason, occurred_at)
+                INSERT INTO admin_audit_events (
+                    id, admin_user_id, target_user_id, action, reason, occurred_at
+                )
                 VALUES (?, ?, ?, 'disable_account', ?, ?)
                 """,
                 (f"aud_{uuid4().hex[:14]}", admin_user_id, target_user_id, reason.strip(), now),
@@ -293,7 +359,9 @@ class StudioDatabase:
         assert updated is not None
         return updated
 
-    def reactivate_user_account(self, *, admin_user_id: str, target_user_id: str, reason: str) -> dict[str, Any]:
+    def reactivate_user_account(
+        self, *, admin_user_id: str, target_user_id: str, reason: str
+    ) -> dict[str, Any]:
         now = utc_now_iso()
         with self.connect() as conn:
             conn.execute(
@@ -306,7 +374,9 @@ class StudioDatabase:
             )
             conn.execute(
                 """
-                INSERT INTO admin_audit_events (id, admin_user_id, target_user_id, action, reason, occurred_at)
+                INSERT INTO admin_audit_events (
+                    id, admin_user_id, target_user_id, action, reason, occurred_at
+                )
                 VALUES (?, ?, ?, 'reactivate_account', ?, ?)
                 """,
                 (f"aud_{uuid4().hex[:14]}", admin_user_id, target_user_id, reason.strip(), now),
@@ -316,7 +386,9 @@ class StudioDatabase:
         return updated
 
     def delete_user_and_collect_storage_keys(self, user_id: str) -> list[str]:
-        """Atomically revoke sessions, delete user + cascade rows, and return storage keys to purge."""
+        """Atomically revoke sessions, delete user + cascade rows,
+        and return storage keys to purge.
+        """
         now = utc_now_iso()
         with self.connect() as conn:
             key_rows = conn.execute(
@@ -325,7 +397,8 @@ class StudioDatabase:
             ).fetchall()
             keys = [str(r["storage_key"]) for r in key_rows]
             conn.execute(
-                "UPDATE sessions SET revoked_at = ?, revoked_reason = 'account_deleted' WHERE user_id = ? AND revoked_at IS NULL",
+                "UPDATE sessions SET revoked_at = ?, revoked_reason = 'account_deleted' WHERE "
+                "user_id = ? AND revoked_at IS NULL",
                 (now, user_id),
             )
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -361,7 +434,8 @@ class StudioDatabase:
         now = utc_now_iso()
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT id FROM users WHERE account_kind = 'demo' AND expires_at IS NOT NULL AND expires_at <= ?",
+                "SELECT id FROM users WHERE account_kind = 'demo' AND expires_at IS NOT NULL AND "
+                "expires_at <= ?",
                 (now,),
             ).fetchall()
             return [dict(r) for r in rows]
@@ -375,6 +449,8 @@ class StudioDatabase:
             ).fetchall()
             keys = [str(r["storage_key"]) for r in key_rows]
             conn.execute("DELETE FROM wear_logs WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM outfit_shown_history WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM outfit_feedback_reasons WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM saved_outfits WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM user_feedback_events WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM user_wardrobe_items WHERE user_id = ?", (user_id,))
@@ -431,21 +507,28 @@ class StudioDatabase:
 
     def get_session_by_token_hash(self, token_hash: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE token_hash = ?", (token_hash,)
+            ).fetchone()
             return dict(row) if row else None
 
     def touch_session(self, session_id: str) -> None:
         with self.connect() as conn:
-            conn.execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", (utc_now_iso(), session_id))
+            conn.execute(
+                "UPDATE sessions SET last_seen_at = ? WHERE id = ?", (utc_now_iso(), session_id)
+            )
 
     def revoke_session(self, session_id: str, reason: str = "logout") -> None:
         with self.connect() as conn:
             conn.execute(
-                "UPDATE sessions SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND revoked_at IS NULL",
+                "UPDATE sessions SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND "
+                "revoked_at IS NULL",
                 (utc_now_iso(), reason, session_id),
             )
 
-    def revoke_other_sessions(self, user_id: str, keep_session_id: str, reason: str = "password_changed") -> int:
+    def revoke_other_sessions(
+        self, user_id: str, keep_session_id: str, reason: str = "password_changed"
+    ) -> int:
         with self.connect() as conn:
             cur = conn.execute(
                 """
@@ -472,7 +555,9 @@ class StudioDatabase:
     # ------------------------------------------------------------------
     # Login Rate Limiting
     # ------------------------------------------------------------------
-    def count_recent_failed_logins(self, *, rate_key: str, ip_address: str, window_seconds: int) -> tuple[int, int]:
+    def count_recent_failed_logins(
+        self, *, rate_key: str, ip_address: str, window_seconds: int
+    ) -> tuple[int, int]:
         cutoff = (utc_now() - timedelta(seconds=window_seconds)).isoformat(timespec="microseconds")
         with self.connect() as conn:
             key_cnt = conn.execute(
@@ -494,9 +579,12 @@ class StudioDatabase:
     def record_login_attempt(self, *, rate_key: str, ip_address: str, succeeded: bool) -> None:
         with self.connect() as conn:
             if succeeded:
-                conn.execute("DELETE FROM login_attempts WHERE rate_key = ? AND succeeded = 0", (rate_key,))
+                conn.execute(
+                    "DELETE FROM login_attempts WHERE rate_key = ? AND succeeded = 0", (rate_key,)
+                )
             conn.execute(
-                "INSERT INTO login_attempts (rate_key, ip_address, attempted_at, succeeded) VALUES (?, ?, ?, ?)",
+                "INSERT INTO login_attempts (rate_key, ip_address, attempted_at, succeeded) "
+                "VALUES (?, ?, ?, ?)",
                 (rate_key, ip_address, utc_now_iso(), 1 if succeeded else 0),
             )
 
@@ -513,18 +601,77 @@ class StudioDatabase:
             "user_id": row["user_id"],
             "name": row["name"],
             "category": row["category"],
+            "subcategory": row["subcategory"] if "subcategory" in keys else None,
+            "availability": (
+                row["availability"]
+                if "availability" in keys and row["availability"]
+                else "available"
+            ),
             "style_tags": json.loads(row["style_tags_json"]),
-            "season_tags": json.loads(row["season_tags_json"]) if "season_tags_json" in keys and row["season_tags_json"] else [],
+            "season_tags": json.loads(row["season_tags_json"])
+            if "season_tags_json" in keys and row["season_tags_json"]
+            else [],
             "storage_key": row["storage_key"],
             "storage_backend": row["storage_backend"],
             "photo_url": f"/api/media/{row['id']}",
+            "image_sha256": row["image_sha256"] if "image_sha256" in keys else None,
             "dominant_color_name": row["dominant_color_name"],
             "dominant_color_hex": row["dominant_color_hex"],
             "color_palette": json.loads(row["color_palette_json"]),
             "color_extractor_version": row["color_extractor_version"],
+            "color_region_method": (
+                row["color_region_method"] if "color_region_method" in keys else "full_image"
+            ),
+            "color_selection_mode": (
+                row["color_selection_mode"] if "color_selection_mode" in keys else "legacy"
+            ),
+            "color_warnings": (
+                json.loads(row["color_warnings_json"])
+                if "color_warnings_json" in keys and row["color_warnings_json"]
+                else []
+            ),
+            "color_secondary": (
+                json.loads(row["color_secondary_json"])
+                if "color_secondary_json" in keys and row["color_secondary_json"]
+                else []
+            ),
+            "color_is_multicolour": (
+                bool(row["color_is_multicolour"]) if "color_is_multicolour" in keys else False
+            ),
+            "color_user_corrected": (
+                bool(row["color_user_corrected"]) if "color_user_corrected" in keys else False
+            ),
+            "color_crop_box": (
+                json.loads(row["color_crop_box_json"])
+                if "color_crop_box_json" in keys and row["color_crop_box_json"]
+                else None
+            ),
             "category_source": row["category_source"],
             "predicted_category": row["predicted_category"],
             "prediction_confidence": row["prediction_confidence"],
+            "recognition_model_version": (
+                row["recognition_model_version"] if "recognition_model_version" in keys else None
+            ),
+            "recognition_suggested_category": (
+                row["recognition_suggested_category"]
+                if "recognition_suggested_category" in keys
+                else None
+            ),
+            "recognition_suggested_subcategory": (
+                row["recognition_suggested_subcategory"]
+                if "recognition_suggested_subcategory" in keys
+                else None
+            ),
+            "recognition_confidence_band": (
+                row["recognition_confidence_band"]
+                if "recognition_confidence_band" in keys
+                else None
+            ),
+            "recognition_user_corrected": (
+                bool(row["recognition_user_corrected"])
+                if "recognition_user_corrected" in keys
+                else False
+            ),
             "clip_embedding": clip_embedding,
             "clip_model_version": clip_model_version,
             "width": int(row["width"]),
@@ -540,6 +687,7 @@ class StudioDatabase:
         category: str | None = None,
         color: str | None = None,
         style: str | None = None,
+        availability: str | None = None,
         q: str | None = None,
         sort: str = "newest",
     ) -> list[dict[str, Any]]:
@@ -551,6 +699,9 @@ class StudioDatabase:
         if color:
             clauses.append("LOWER(dominant_color_name) = ?")
             params.append(color.strip().lower())
+        if availability:
+            clauses.append("COALESCE(availability, 'available') = ?")
+            params.append(availability)
         if q and q.strip():
             clauses.append("LOWER(name) LIKE ?")
             params.append(f"%{q.strip().lower()}%")
@@ -603,18 +754,34 @@ class StudioDatabase:
             conn.execute(
                 """
                 INSERT INTO user_wardrobe_items (
-                    id, user_id, name, category, style_tags_json, season_tags_json,
-                    storage_key, storage_backend,
+                    id, user_id, name, category, subcategory, availability,
+                    style_tags_json, season_tags_json,
+                    storage_key, storage_backend, image_sha256,
                     dominant_color_name, dominant_color_hex, color_palette_json,
-                    color_extractor_version, category_source, predicted_category,
-                    prediction_confidence, clip_embedding_json, clip_model_version,
+                    color_extractor_version, color_region_method, color_selection_mode,
+                    color_warnings_json, color_secondary_json, color_is_multicolour,
+                    color_user_corrected, color_crop_box_json,
+                    category_source, predicted_category,
+                    prediction_confidence,
+                    recognition_model_version, recognition_suggested_category,
+                    recognition_suggested_subcategory, recognition_confidence_band,
+                    recognition_user_corrected,
+                    clip_embedding_json, clip_model_version,
                     width, height, created_at, updated_at
                 ) VALUES (
-                    :id, :user_id, :name, :category, :style_tags_json, :season_tags_json,
-                    :storage_key, :storage_backend,
+                    :id, :user_id, :name, :category, :subcategory, :availability,
+                    :style_tags_json, :season_tags_json,
+                    :storage_key, :storage_backend, :image_sha256,
                     :dominant_color_name, :dominant_color_hex, :color_palette_json,
-                    :color_extractor_version, :category_source, :predicted_category,
-                    :prediction_confidence, :clip_embedding_json, :clip_model_version,
+                    :color_extractor_version, :color_region_method, :color_selection_mode,
+                    :color_warnings_json, :color_secondary_json, :color_is_multicolour,
+                    :color_user_corrected, :color_crop_box_json,
+                    :category_source, :predicted_category,
+                    :prediction_confidence,
+                    :recognition_model_version, :recognition_suggested_category,
+                    :recognition_suggested_subcategory, :recognition_confidence_band,
+                    :recognition_user_corrected,
+                    :clip_embedding_json, :clip_model_version,
                     :width, :height, :created_at, :updated_at
                 )
                 """,
@@ -623,17 +790,40 @@ class StudioDatabase:
                     "user_id": item["user_id"],
                     "name": item["name"],
                     "category": item["category"],
+                    "subcategory": item.get("subcategory"),
+                    "availability": item.get("availability", "available"),
                     "style_tags_json": json.dumps(item["style_tags"]),
                     "season_tags_json": json.dumps(item.get("season_tags", [])),
                     "storage_key": item["storage_key"],
                     "storage_backend": item.get("storage_backend", "local"),
+                    "image_sha256": item.get("image_sha256"),
                     "dominant_color_name": item["dominant_color_name"],
                     "dominant_color_hex": item["dominant_color_hex"],
                     "color_palette_json": json.dumps(item["color_palette"]),
                     "color_extractor_version": item["color_extractor_version"],
+                    "color_region_method": item.get("color_region_method", "full_image"),
+                    "color_selection_mode": item.get("color_selection_mode", "auto"),
+                    "color_warnings_json": json.dumps(item.get("color_warnings", [])),
+                    "color_secondary_json": json.dumps(item.get("color_secondary", [])),
+                    "color_is_multicolour": 1 if item.get("color_is_multicolour") else 0,
+                    "color_user_corrected": 1 if item.get("color_user_corrected") else 0,
+                    "color_crop_box_json": (
+                        json.dumps(item["color_crop_box"])
+                        if item.get("color_crop_box") is not None
+                        else None
+                    ),
                     "category_source": item["category_source"],
                     "predicted_category": item.get("predicted_category"),
                     "prediction_confidence": item.get("prediction_confidence"),
+                    "recognition_model_version": item.get("recognition_model_version"),
+                    "recognition_suggested_category": item.get("recognition_suggested_category"),
+                    "recognition_suggested_subcategory": item.get(
+                        "recognition_suggested_subcategory"
+                    ),
+                    "recognition_confidence_band": item.get("recognition_confidence_band"),
+                    "recognition_user_corrected": 1
+                    if item.get("recognition_user_corrected")
+                    else 0,
                     "clip_embedding_json": clip_json,
                     "clip_model_version": item.get("clip_model_version"),
                     "width": item["width"],
@@ -646,6 +836,23 @@ class StudioDatabase:
         assert saved is not None
         return saved
 
+    def find_duplicate_items_by_sha256(
+        self, user_id: str, image_sha256: str
+    ) -> list[dict[str, Any]]:
+        if not image_sha256:
+            return []
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, name, category, subcategory
+                FROM user_wardrobe_items
+                WHERE user_id = ? AND image_sha256 = ?
+                ORDER BY created_at DESC
+                """,
+                (user_id, image_sha256),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def update_item(
         self,
         user_id: str,
@@ -653,33 +860,128 @@ class StudioDatabase:
         *,
         name: str | None = None,
         category: str | None = None,
+        subcategory: Any = _UNSET,
+        availability: str | None = None,
         style_tags: list[str] | None = None,
         season_tags: list[str] | None = None,
+        dominant_color_name: str | None = None,
+        dominant_color_hex: str | None = None,
+        color_palette: list[dict[str, Any]] | None = None,
+        color_extractor_version: str | None = None,
+        color_region_method: str | None = None,
+        color_selection_mode: str | None = None,
+        color_warnings: list[str] | None = None,
+        color_secondary: list[dict[str, Any]] | None = None,
+        color_is_multicolour: bool | None = None,
+        color_user_corrected: bool | None = None,
+        color_crop_box: Any = _UNSET,
     ) -> dict[str, Any] | None:
         existing = self.get_item_for_user(user_id, item_id)
         if existing is None:
             return None
         new_name = name.strip() if name is not None else existing["name"]
         new_cat = category if category is not None else existing["category"]
-        new_tags = sorted(set(style_tags)) if style_tags is not None else existing["style_tags"]
-        new_seasons = sorted(set(season_tags)) if season_tags is not None else existing.get("season_tags", [])
-        new_source = (
-            "manual_edit" if (category is not None and category != existing["category"]) else existing["category_source"]
+        new_subcat = existing.get("subcategory") if subcategory is _UNSET else subcategory
+        new_avail = (
+            availability if availability is not None else existing.get("availability", "available")
         )
+        new_tags = sorted(set(style_tags)) if style_tags is not None else existing["style_tags"]
+        new_seasons = (
+            sorted(set(season_tags)) if season_tags is not None else existing.get("season_tags", [])
+        )
+        new_dom_name = (
+            dominant_color_name.strip()
+            if dominant_color_name is not None
+            else existing["dominant_color_name"]
+        )
+        new_dom_hex = (
+            dominant_color_hex.strip().lower()
+            if dominant_color_hex is not None
+            else existing["dominant_color_hex"]
+        )
+        new_palette = color_palette if color_palette is not None else existing["color_palette"]
+        new_ext_ver = (
+            color_extractor_version
+            if color_extractor_version is not None
+            else existing["color_extractor_version"]
+        )
+        new_reg_method = (
+            color_region_method
+            if color_region_method is not None
+            else existing.get("color_region_method", "full_image")
+        )
+        new_sel_mode = (
+            color_selection_mode
+            if color_selection_mode is not None
+            else existing.get("color_selection_mode", "legacy")
+        )
+        new_warnings = (
+            color_warnings if color_warnings is not None else existing.get("color_warnings", [])
+        )
+        new_secondary = (
+            color_secondary if color_secondary is not None else existing.get("color_secondary", [])
+        )
+        new_multi = (
+            color_is_multicolour
+            if color_is_multicolour is not None
+            else bool(existing.get("color_is_multicolour", False))
+        )
+        new_color_corr = (
+            color_user_corrected
+            if color_user_corrected is not None
+            else bool(existing.get("color_user_corrected", False))
+        )
+        new_crop = existing.get("color_crop_box") if color_crop_box is _UNSET else color_crop_box
+        new_source = (
+            "manual_edit"
+            if (category is not None and category != existing["category"])
+            else existing["category_source"]
+        )
+        was_corrected = bool(existing.get("recognition_user_corrected", False))
+        if (
+            existing.get("recognition_suggested_category")
+            and new_cat != existing.get("recognition_suggested_category")
+        ) or (
+            existing.get("recognition_suggested_subcategory")
+            and new_subcat is not None
+            and new_subcat != existing.get("recognition_suggested_subcategory")
+        ):
+            was_corrected = True
         with self.connect() as conn:
             conn.execute(
                 """
                 UPDATE user_wardrobe_items
-                SET name = ?, category = ?, style_tags_json = ?, season_tags_json = ?,
-                    category_source = ?, updated_at = ?
+                SET name = ?, category = ?, subcategory = ?, availability = ?,
+                    style_tags_json = ?, season_tags_json = ?,
+                    dominant_color_name = ?, dominant_color_hex = ?,
+                    color_palette_json = ?, color_extractor_version = ?,
+                    color_region_method = ?, color_selection_mode = ?,
+                    color_warnings_json = ?, color_secondary_json = ?,
+                    color_is_multicolour = ?, color_user_corrected = ?,
+                    color_crop_box_json = ?,
+                    category_source = ?, recognition_user_corrected = ?, updated_at = ?
                 WHERE user_id = ? AND id = ?
                 """,
                 (
                     new_name,
                     new_cat,
+                    new_subcat,
+                    new_avail,
                     json.dumps(new_tags),
                     json.dumps(new_seasons),
+                    new_dom_name,
+                    new_dom_hex,
+                    json.dumps(new_palette),
+                    new_ext_ver,
+                    new_reg_method,
+                    new_sel_mode,
+                    json.dumps(new_warnings),
+                    json.dumps(new_secondary),
+                    1 if new_multi else 0,
+                    1 if new_color_corr else 0,
+                    json.dumps(new_crop) if new_crop is not None else None,
                     new_source,
+                    1 if was_corrected else 0,
                     utc_now_iso(),
                     user_id,
                     item_id,
@@ -729,7 +1031,15 @@ class StudioDatabase:
                     SET name = ?, occasion = ?, notes = ?, snapshot_json = ?, updated_at = ?
                     WHERE id = ? AND user_id = ?
                     """,
-                    (name.strip(), occasion, notes.strip(), json.dumps(score_snapshot), now, record_id, user_id),
+                    (
+                        name.strip(),
+                        occasion,
+                        notes.strip(),
+                        json.dumps(score_snapshot),
+                        now,
+                        record_id,
+                        user_id,
+                    ),
                 )
             else:
                 record_id = f"saved_{uuid4().hex[:14]}"
@@ -864,7 +1174,8 @@ class StudioDatabase:
         new_notes = notes.strip() if notes is not None else existing["notes"]
         with self.connect() as conn:
             conn.execute(
-                "UPDATE saved_outfits SET name = ?, notes = ?, updated_at = ? WHERE user_id = ? AND id = ?",
+                "UPDATE saved_outfits SET name = ?, notes = ?, updated_at = ? WHERE user_id = ? "
+                "AND id = ?",
                 (new_name, new_notes, utc_now_iso(), user_id, saved_id),
             )
         return self.get_saved_outfit(user_id, saved_id)
@@ -943,7 +1254,8 @@ class StudioDatabase:
             items_by_id = {
                 str(r["id"]): dict(r)
                 for r in conn.execute(
-                    "SELECT id, name, category, dominant_color_name, dominant_color_hex FROM user_wardrobe_items WHERE user_id = ?",
+                    "SELECT id, name, category, dominant_color_name, dominant_color_hex FROM "
+                    "user_wardrobe_items WHERE user_id = ?",
                     (user_id,),
                 ).fetchall()
             }
@@ -1016,8 +1328,12 @@ class StudioDatabase:
                 counts[item_id] = counts.get(item_id, 0) + 1
                 if item_id not in last_worn:
                     last_worn[item_id] = row["worn_date"]
-        return {"total_logs": len(rows), "wear_counts": counts,
-                "last_worn": last_worn, "worn_today_outfit_id": worn_today_id}
+        return {
+            "total_logs": len(rows),
+            "wear_counts": counts,
+            "last_worn": last_worn,
+            "worn_today_outfit_id": worn_today_id,
+        }
 
     def delete_wear_log(self, user_id: str, log_id: str) -> bool:
         with self.connect() as conn:
@@ -1042,9 +1358,145 @@ class StudioDatabase:
             ).fetchall()
             return [str(r["outfit_id"]) for r in rows]
 
+    def find_wear_log_for_date(
+        self, user_id: str, outfit_id: str, worn_date: str
+    ) -> dict[str, Any] | None:
+        logs = self.list_wear_logs(user_id, limit=50)
+        for lg in logs:
+            if lg["outfit_id"] == outfit_id and lg["worn_date"] == worn_date:
+                return lg
+        return None
+
     # ------------------------------------------------------------------
-    # Feedback Events
+    # Shown Outfit History (Persisted Across Restarts)
     # ------------------------------------------------------------------
+    def record_shown_outfit(
+        self,
+        *,
+        user_id: str,
+        outfit_id: str,
+        occasion: str,
+        mode: str = "controlled",
+    ) -> dict[str, Any]:
+        rec_id = f"shw_{uuid4().hex[:14]}"
+        now = utc_now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO outfit_shown_history (
+                    id, user_id, outfit_id, occasion, context_mode, shown_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (rec_id, user_id, outfit_id, occasion, mode, now),
+            )
+        return {
+            "id": rec_id,
+            "user_id": user_id,
+            "outfit_id": outfit_id,
+            "occasion": occasion,
+            "mode": mode,
+            "shown_at": now,
+        }
+
+    def list_recent_shown_outfit_ids(
+        self,
+        user_id: str,
+        *,
+        occasion: str | None = None,
+        context_modes: list[str] | None = None,
+        limit: int = 40,
+    ) -> list[str]:
+        clauses = ["user_id = ?"]
+        params: list[Any] = [user_id]
+        if occasion:
+            clauses.append("occasion = ?")
+            params.append(occasion)
+        if context_modes:
+            placeholders = ", ".join("?" for _ in context_modes)
+            clauses.append(f"context_mode IN ({placeholders})")
+            params.extend(context_modes)
+        where_sql = " AND ".join(clauses)
+        params.append(limit)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT outfit_id FROM outfit_shown_history
+                WHERE {where_sql}
+                ORDER BY shown_at DESC, id DESC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+        seen: set[str] = set()
+        ordered: list[str] = []
+        for r in rows:
+            oid = str(r["outfit_id"])
+            if oid not in seen:
+                seen.add(oid)
+                ordered.append(oid)
+        return ordered
+
+    def clear_shown_history(self, user_id: str, *, occasion: str | None = None) -> int:
+        with self.connect() as conn:
+            if occasion:
+                cur = conn.execute(
+                    "DELETE FROM outfit_shown_history WHERE user_id = ? AND occasion = ?",
+                    (user_id, occasion),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM outfit_shown_history WHERE user_id = ?",
+                    (user_id,),
+                )
+            return int(cur.rowcount)
+
+    # ------------------------------------------------------------------
+    # Feedback Events & Optional Dislike Reasons
+    # ------------------------------------------------------------------
+    def record_feedback_reason(
+        self,
+        *,
+        event_id: str,
+        user_id: str,
+        outfit_id: str,
+        reason_code: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        rec_id = f"fbr_{uuid4().hex[:14]}"
+        now = utc_now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO outfit_feedback_reasons (
+                    id, event_id, user_id, outfit_id, reason_code, note, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (rec_id, event_id, user_id, outfit_id, reason_code, note.strip()[:240], now),
+            )
+        return {
+            "id": rec_id,
+            "event_id": event_id,
+            "user_id": user_id,
+            "outfit_id": outfit_id,
+            "reason_code": reason_code,
+            "note": note.strip()[:240],
+            "created_at": now,
+        }
+
+    def list_feedback_reasons(self, user_id: str) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, event_id, user_id, outfit_id, reason_code, note, created_at
+                FROM outfit_feedback_reasons
+                WHERE user_id = ?
+                ORDER BY created_at DESC, id DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def record_feedback(
         self,
         *,
@@ -1091,7 +1543,9 @@ class StudioDatabase:
     # ------------------------------------------------------------------
     # Admin Audit Trail & Summary Counts
     # ------------------------------------------------------------------
-    def list_audit_events(self, *, target_user_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    def list_audit_events(
+        self, *, target_user_id: str | None = None, limit: int = 100
+    ) -> list[dict[str, Any]]:
         where = "WHERE a.target_user_id = ?" if target_user_id else ""
         params: list[Any] = [target_user_id] if target_user_id else []
         params.append(limit)

@@ -35,6 +35,8 @@ class ValidatedPhoto:
     height: int
     original_format: str
     size_bytes: int
+    rgba_image: Image.Image | None = None
+    has_transparency: bool = False
 
 
 def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
@@ -45,7 +47,8 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
     if size_bytes > MAX_UPLOAD_BYTES:
         max_mb = MAX_UPLOAD_BYTES // (1024 * 1024)
         raise PhotoValidationError(
-            f"Photo is too large ({size_bytes / (1024 * 1024):.1f} MB). Maximum supported size is {max_mb} MB."
+            f"Photo is too large ({size_bytes / (1024 * 1024):.1f} MB). Maximum supported size is "
+            f"{max_mb} MB."
         )
 
     with warnings.catch_warnings():
@@ -55,27 +58,41 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
                 fmt = (source.format or "").upper()
                 if fmt not in ALLOWED_IMAGE_FORMATS:
                     raise PhotoValidationError(
-                        f"Unsupported image format '{fmt or 'unknown'}'. Please upload a JPEG, PNG, or WebP garment photo."
+                        f"Unsupported image format '{fmt or 'unknown'}'. Please upload a JPEG, "
+                        "PNG, or WebP garment photo."
                     )
 
                 width, height = source.size
                 if width < MIN_IMAGE_WIDTH or height < MIN_IMAGE_HEIGHT:
                     raise PhotoValidationError(
-                        f"Photo dimensions ({width}×{height}px) are too small. Use at least {MIN_IMAGE_WIDTH}×{MIN_IMAGE_HEIGHT}px."
+                        f"Photo dimensions ({width}×{height}px) are too small. Use at least "
+                        f"{MIN_IMAGE_WIDTH}×{MIN_IMAGE_HEIGHT}px."
                     )
-                if width > MAX_IMAGE_WIDTH or height > MAX_IMAGE_HEIGHT or width * height > MAX_IMAGE_PIXELS:
+                if (
+                    width > MAX_IMAGE_WIDTH
+                    or height > MAX_IMAGE_HEIGHT
+                    or width * height > MAX_IMAGE_PIXELS
+                ):
                     raise PhotoValidationError(
-                        f"Photo dimensions ({width}×{height}px) exceed the supported limit ({MAX_IMAGE_WIDTH}×{MAX_IMAGE_HEIGHT}px, max 25 MP)."
+                        f"Photo dimensions ({width}×{height}px) exceed the supported limit "
+                        f"({MAX_IMAGE_WIDTH}×{MAX_IMAGE_HEIGHT}px, max 25 MP)."
                     )
 
                 source.load()
                 oriented = ImageOps.exif_transpose(source)
-                if oriented.mode in ("RGBA", "LA") or (oriented.mode == "P" and "transparency" in oriented.info):
+                has_alpha = oriented.mode in ("RGBA", "LA") or (
+                    oriented.mode == "P" and "transparency" in oriented.info
+                )
+                if has_alpha:
                     rgba = oriented.convert("RGBA")
+                    alpha_extrema = rgba.split()[-1].getextrema()
+                    real_transparency = bool(alpha_extrema and alpha_extrema[0] < 250)
                     canvas = Image.new("RGBA", rgba.size, (246, 245, 240, 255))
                     canvas.alpha_composite(rgba)
                     rgb = canvas.convert("RGB")
                 else:
+                    rgba = oriented.convert("RGBA")
+                    real_transparency = False
                     rgb = oriented.convert("RGB")
 
                 out_w, out_h = rgb.size
@@ -85,12 +102,20 @@ def validate_and_decode_photo(raw_bytes: bytes) -> ValidatedPhoto:
                     height=out_h,
                     original_format=fmt,
                     size_bytes=size_bytes,
+                    rgba_image=rgba,
+                    has_transparency=real_transparency,
                 )
         except PhotoValidationError:
             raise
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        except (
+            UnidentifiedImageError,
+            OSError,
+            Image.DecompressionBombError,
+            Image.DecompressionBombWarning,
+        ) as exc:
             raise PhotoValidationError(
-                "Could not decode this file as a valid JPEG, PNG, or WebP image. Please choose a different garment photo."
+                "Could not decode this file as a valid JPEG, PNG, or WebP image. Please choose a "
+                "different garment photo."
             ) from exc
 
 
@@ -111,8 +136,9 @@ def rgb_to_hex(rgb: tuple[int, int, int] | list[int] | np.ndarray) -> str:
 def name_lab_color(L: float, a: float, b: float) -> str:
     """Convert CIE LAB coordinates into a concise fashion color label."""
     chroma = math.hypot(a, b)
+    hue = math.degrees(math.atan2(b, a)) % 360.0
     if chroma < 7.5:
-        if L < 20:
+        if L < 22:
             return "Black"
         if L < 38:
             return "Charcoal"
@@ -120,11 +146,16 @@ def name_lab_color(L: float, a: float, b: float) -> str:
             return "Slate Grey"
         if L < 78:
             return "Stone"
-        if L < 92:
+        if L < 93:
             return "Ivory"
         return "White"
 
-    hue = math.degrees(math.atan2(b, a)) % 360.0
+    # Warm near-neutral light colours (genuine cream/ivory/beige fabrics)
+    if L >= 84 and chroma < 15.5 and 45 <= hue < 115:
+        return "Ivory"
+    if L >= 70 and chroma < 18.0 and 50 <= hue < 105:
+        return "Beige"
+
     if hue < 22 or hue >= 342:
         if L < 35:
             return "Burgundy"
@@ -159,13 +190,13 @@ def name_lab_color(L: float, a: float, b: float) -> str:
         if L < 45:
             return "Teal"
         return "Aqua"
-    if hue < 275:
+    if hue < 292:
         if L < 34:
             return "Navy"
         if L < 58:
             return "Indigo"
         return "Sky Blue"
-    if hue < 318:
+    if hue < 328:
         if L < 42:
             return "Plum"
         return "Lavender"
@@ -175,7 +206,14 @@ def name_lab_color(L: float, a: float, b: float) -> str:
 def pick_primary_garment_swatch(swatches: list[dict[str, Any]]) -> dict[str, Any]:
     """Select the primary garment swatch while avoiding studio-white background dominance."""
     if not swatches:
-        return {"L": 50.0, "a": 0.0, "b": 0.0, "proportion": 1.0, "hex": "#777777", "name": "Neutral"}
+        return {
+            "L": 50.0,
+            "a": 0.0,
+            "b": 0.0,
+            "proportion": 1.0,
+            "hex": "#777777",
+            "name": "Neutral",
+        }
 
     non_studio_bg = [
         sw for sw in swatches if not (sw["L"] >= 93.5 and math.hypot(sw["a"], sw["b"]) < 5.0)

@@ -55,7 +55,8 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
             email_display TEXT NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
-            account_kind TEXT NOT NULL DEFAULT 'registered' CHECK (account_kind IN ('registered', 'demo', 'legacy_archive')),
+            account_kind TEXT NOT NULL DEFAULT 'registered'
+                CHECK (account_kind IN ('registered', 'demo', 'legacy_archive')),
             status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
             disabled_reason TEXT,
             disabled_at TEXT,
@@ -164,7 +165,9 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
             admin_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
             target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             action TEXT NOT NULL CHECK (
-                action IN ('disable_account', 'reactivate_account', 'password_reset_cli', 'promote_admin')
+                action IN (
+                    'disable_account', 'reactivate_account', 'password_reset_cli', 'promote_admin'
+                )
             ),
             reason TEXT NOT NULL,
             occurred_at TEXT NOT NULL
@@ -207,7 +210,10 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
                     role, account_kind, status, disabled_reason, disabled_at,
                     default_occasion, preferred_occasions_json, style_preferences_json,
                     demo_template_id, expires_at, created_at, updated_at, last_login_at
-                ) VALUES (?, ?, ?, ?, ?, 'user', 'legacy_archive', 'disabled', ?, ?, ?, '["smart_casual","casual"]', '[]', ?, NULL, ?, ?, NULL)
+                ) VALUES (
+                    ?, ?, ?, ?, ?, 'user', 'legacy_archive', 'disabled', ?, ?, ?,
+                    '["smart_casual","casual"]', '[]', ?, NULL, ?, ?, NULL
+                )
                 """,
                 (
                     legacy_user_id,
@@ -287,9 +293,13 @@ def _migration_002_auth_accounts_admin_demo_saved(conn: sqlite3.Connection) -> d
                 migrated_events += 1
 
         # Preserve original tables under explicit legacy names instead of dropping them
-        if not _table_exists(conn, "legacy_v1_feedback_events") and _table_exists(conn, "feedback_events"):
+        if not _table_exists(conn, "legacy_v1_feedback_events") and _table_exists(
+            conn, "feedback_events"
+        ):
             conn.execute("ALTER TABLE feedback_events RENAME TO legacy_v1_feedback_events")
-        if not _table_exists(conn, "legacy_v1_wardrobe_items") and _table_exists(conn, "wardrobe_items"):
+        if not _table_exists(conn, "legacy_v1_wardrobe_items") and _table_exists(
+            conn, "wardrobe_items"
+        ):
             conn.execute("ALTER TABLE wardrobe_items RENAME TO legacy_v1_wardrobe_items")
         if not _table_exists(conn, "legacy_v1_profiles") and _table_exists(conn, "profiles"):
             conn.execute("ALTER TABLE profiles RENAME TO legacy_v1_profiles")
@@ -326,14 +336,17 @@ def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
     }
     added = 0
     if "onboarding_completed" not in user_cols:
-        # Existing users default to 1 so they are not interrupted; new registrations pass 0 explicitly.
+        # Existing users default to 1 so they are not interrupted; new registrations pass 0
+        # explicitly.
         conn.execute("ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 1")
         added += 1
     if "avoided_colors_json" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN avoided_colors_json TEXT NOT NULL DEFAULT '[]'")
         added += 1
     if "season_tags_json" not in item_cols:
-        conn.execute("ALTER TABLE user_wardrobe_items ADD COLUMN season_tags_json TEXT NOT NULL DEFAULT '[]'")
+        conn.execute(
+            "ALTER TABLE user_wardrobe_items ADD COLUMN season_tags_json TEXT NOT NULL DEFAULT '[]'"
+        )
         added += 1
 
     conn.executescript(
@@ -358,6 +371,213 @@ def _migration_004_smart_features(conn: sqlite3.Connection) -> dict[str, int]:
     return {"added_columns": added, "created_wear_logs": 1}
 
 
+def _migration_005_studio_v2_next(conn: sqlite3.Connection) -> dict[str, int]:
+    """Additive Studio v2 schema: recognition metadata, availability, history, dislike reasons,
+    catalog, weather cache.
+    """
+    user_cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    item_cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(user_wardrobe_items)").fetchall()
+    }
+    added = 0
+    for col_name, col_ddl in (
+        ("max_budget_egp", "REAL"),
+        ("size_top", "TEXT"),
+        ("size_bottom", "TEXT"),
+        ("size_footwear", "TEXT"),
+        ("shopping_preference", "TEXT NOT NULL DEFAULT 'no_preference'"),
+    ):
+        if col_name not in user_cols:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_ddl}")
+            added += 1
+
+    for col_name, col_ddl in (
+        ("subcategory", "TEXT"),
+        ("availability", "TEXT NOT NULL DEFAULT 'available'"),
+        ("image_sha256", "TEXT"),
+        ("recognition_model_version", "TEXT"),
+        ("recognition_suggested_category", "TEXT"),
+        ("recognition_suggested_subcategory", "TEXT"),
+        ("recognition_confidence", "REAL"),
+        ("recognition_confidence_band", "TEXT"),
+        ("recognition_user_corrected", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if col_name not in item_cols:
+            conn.execute(f"ALTER TABLE user_wardrobe_items ADD COLUMN {col_name} {col_ddl}")
+            added += 1
+
+    conn.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_wardrobe_owner_availability
+            ON user_wardrobe_items(user_id, availability);
+        CREATE INDEX IF NOT EXISTS idx_wardrobe_owner_sha256
+            ON user_wardrobe_items(user_id, image_sha256);
+
+        CREATE TABLE IF NOT EXISTS outfit_feedback_reasons (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            event_id TEXT NOT NULL,
+            outfit_id TEXT NOT NULL,
+            reason_code TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_feedback_reasons_owner
+            ON outfit_feedback_reasons(user_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS outfit_shown_history (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            outfit_id TEXT NOT NULL,
+            occasion TEXT NOT NULL,
+            context_mode TEXT NOT NULL DEFAULT 'recommendations',
+            shown_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_shown_history_owner_occ
+            ON outfit_shown_history(user_id, occasion, shown_at DESC);
+
+        CREATE TABLE IF NOT EXISTS catalog_brands (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            domain TEXT NOT NULL UNIQUE,
+            website_url TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending_review'
+                CHECK (status IN ('pending_review', 'approved', 'inactive')),
+            permission_basis TEXT NOT NULL DEFAULT 'unverified_pending_permission',
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS catalog_products (
+            id TEXT PRIMARY KEY,
+            brand_id TEXT NOT NULL REFERENCES catalog_brands(id) ON DELETE CASCADE,
+            external_id TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            source_category TEXT NOT NULL,
+            mapped_category TEXT NOT NULL,
+            mapped_subcategory TEXT,
+            color_name TEXT NOT NULL,
+            retailer_classification TEXT NOT NULL DEFAULT 'unknown' CHECK (
+                retailer_classification IN ('menswear', 'womenswear', 'unisex', 'unknown')
+            ),
+            size_guide_url TEXT,
+            image_url TEXT,
+            image_permitted INTEGER NOT NULL DEFAULT 0,
+            is_synthetic_fixture INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive', 'stale')),
+            source_provenance TEXT NOT NULL,
+            verified_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(brand_id, external_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_catalog_products_cat_status
+            ON catalog_products(mapped_category, status);
+
+        CREATE TABLE IF NOT EXISTS catalog_variants (
+            id TEXT PRIMARY KEY,
+            product_id TEXT NOT NULL REFERENCES catalog_products(id) ON DELETE CASCADE,
+            external_variant_id TEXT NOT NULL,
+            size_label TEXT NOT NULL,
+            price_amount REAL,
+            currency TEXT,
+            price_excludes_delivery INTEGER NOT NULL DEFAULT 1,
+            stock_status TEXT NOT NULL DEFAULT 'unknown' CHECK (
+                stock_status IN ('in_stock', 'out_of_stock', 'unknown')
+            ),
+            verified_at TEXT NOT NULL,
+            UNIQUE(product_id, external_variant_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_catalog_variants_product
+            ON catalog_variants(product_id, stock_status);
+
+        CREATE TABLE IF NOT EXISTS weather_cache (
+            cache_key TEXT PRIMARY KEY,
+            city TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            units TEXT NOT NULL,
+            timezone TEXT NOT NULL,
+            condition_id TEXT NOT NULL,
+            temp_c REAL,
+            payload_json TEXT NOT NULL,
+            fetched_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        """
+    )
+    return {"added_columns": added, "created_v2_tables": 6}
+
+
+def _migration_006_garment_color_provenance(conn: sqlite3.Connection) -> dict[str, object]:
+    """Add garment-focused colour extraction provenance and manual-correction columns.
+
+    Existing user wardrobe rows are preserved untouched (never silently reprocessed).
+    """
+    item_cols = {
+        str(row["name"])
+        for row in conn.execute("PRAGMA table_info(user_wardrobe_items)").fetchall()
+    }
+    added: list[str] = []
+    for col, ddl in (
+        ("color_region_method", "TEXT DEFAULT 'full_image'"),
+        ("color_selection_mode", "TEXT DEFAULT 'legacy'"),
+        ("color_warnings_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("color_secondary_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("color_is_multicolour", "INTEGER NOT NULL DEFAULT 0"),
+        ("color_user_corrected", "INTEGER NOT NULL DEFAULT 0"),
+        ("color_crop_box_json", "TEXT"),
+    ):
+        if col not in item_cols:
+            conn.execute(f"ALTER TABLE user_wardrobe_items ADD COLUMN {col} {ddl}")
+            added.append(f"user_wardrobe_items.{col}")
+    return {"added_columns": added}
+
+
+def _migration_007_link_only_catalog(conn: sqlite3.Connection) -> dict[str, object]:
+    """Add scoped `link_only` catalog capability independent of full feed/image approval.
+
+    Existing `pending_review` / `approved` feed gates remain strictly enforced and separate.
+    """
+    brand_cols = {
+        str(row["name"]) for row in conn.execute("PRAGMA table_info(catalog_brands)").fetchall()
+    }
+    prod_cols = {
+        str(row["name"]) for row in conn.execute("PRAGMA table_info(catalog_products)").fetchall()
+    }
+    added: list[str] = []
+    for col, ddl in (
+        ("link_only_status", "TEXT NOT NULL DEFAULT 'needs_review'"),
+        ("link_only_review_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("egypt_origin_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("terms_checked_at", "TEXT"),
+    ):
+        if col not in brand_cols:
+            conn.execute(f"ALTER TABLE catalog_brands ADD COLUMN {col} {ddl}")
+            added.append(f"catalog_brands.{col}")
+    for col, ddl in (
+        ("record_mode", "TEXT NOT NULL DEFAULT 'full_feed'"),
+        ("review_status", "TEXT NOT NULL DEFAULT 'needs_review'"),
+        ("review_basis", "TEXT NOT NULL DEFAULT ''"),
+        ("price_amount", "REAL"),
+        ("currency", "TEXT"),
+        ("price_excludes_delivery", "INTEGER NOT NULL DEFAULT 1"),
+        ("stock_status", "TEXT NOT NULL DEFAULT 'unknown'"),
+    ):
+        if col not in prod_cols:
+            conn.execute(f"ALTER TABLE catalog_products ADD COLUMN {col} {ddl}")
+            added.append(f"catalog_products.{col}")
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_catalog_products_mode_review
+            ON catalog_products(record_mode, review_status, status, mapped_category)
+        """
+    )
+    return {"added_columns": added}
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="001_v1_baseline", apply_fn=_migration_001_v1_baseline),
     Migration(
@@ -375,7 +595,24 @@ MIGRATIONS: list[Migration] = [
         name="004_smart_features",
         apply_fn=_migration_004_smart_features,
     ),
+    Migration(
+        version=5,
+        name="005_studio_v2_next",
+        apply_fn=_migration_005_studio_v2_next,
+    ),
+    Migration(
+        version=6,
+        name="006_garment_color_provenance",
+        apply_fn=_migration_006_garment_color_provenance,
+    ),
+    Migration(
+        version=7,
+        name="007_link_only_catalog",
+        apply_fn=_migration_007_link_only_catalog,
+    ),
 ]
+
+LATEST_SCHEMA_VERSION = MIGRATIONS[-1].version
 
 
 def run_migrations(db_path: Path) -> list[dict[str, object]]:

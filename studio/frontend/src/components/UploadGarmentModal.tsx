@@ -1,18 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, ImagePlus, Sparkles, X } from "lucide-react";
 import { api } from "../api";
-import type { CategoryMeta, GarmentItem, PhotoInspectionResponse, SampleGarmentOption, WeatherConditionMeta } from "../types";
+import type { CategoryMeta, ColorPreset, GarmentItem, PhotoInspectionResponse, SampleGarmentOption, SubcategoryMeta, WeatherConditionMeta } from "../types";
 
 interface UploadGarmentModalProps {
   open: boolean;
   ownerName: string;
   categories: CategoryMeta[];
+  subcategories?: SubcategoryMeta[];
   styleTags: string[];
   weatherConditions?: WeatherConditionMeta[];
+  colorPresets?: ColorPreset[];
   suggestedHintCategory?: string | null;
   onClose: () => void;
   onSaved: (item: GarmentItem) => void;
 }
+
+const DEFAULT_COLOR_PRESETS: ColorPreset[] = [
+  { name: "Black", hex: "#181818" },
+  { name: "Charcoal", hex: "#3f4145" },
+  { name: "Slate Grey", hex: "#7c8087" },
+  { name: "Stone", hex: "#b5b2a8" },
+  { name: "Ivory", hex: "#f1ece1" },
+  { name: "White", hex: "#f8f8f7" },
+  { name: "Beige", hex: "#d6c5ad" },
+  { name: "Sand", hex: "#d4bc96" },
+  { name: "Camel", hex: "#b68854" },
+  { name: "Espresso", hex: "#4a3324" },
+  { name: "Navy", hex: "#1e2e4a" },
+  { name: "Indigo", hex: "#3c5482" },
+  { name: "Forest Green", hex: "#264e36" },
+  { name: "Olive", hex: "#5f683a" },
+  { name: "Burgundy", hex: "#6b1f2e" },
+  { name: "Crimson", hex: "#b3242b" },
+  { name: "Rust", hex: "#9d4628" },
+  { name: "Multicolour", hex: "#7c6b8f" },
+];
 
 const DEFAULT_SEASONS: WeatherConditionMeta[] = [
   { id: "warm", label: "Warm", description: "Warm weather" },
@@ -41,12 +64,15 @@ export function UploadGarmentModal({
   open,
   ownerName,
   categories,
+  subcategories = [],
   styleTags,
   weatherConditions = [],
+  colorPresets = [],
   suggestedHintCategory,
   onClose,
   onSaved,
 }: UploadGarmentModalProps) {
+  const effectiveColorPresets = colorPresets.length > 0 ? colorPresets : DEFAULT_COLOR_PRESETS;
   const [file, setFile] = useState<File | null>(null);
   const [bulkQueue, setBulkQueue] = useState<File[]>([]);
   const [bulkIndex, setBulkIndex] = useState(0);
@@ -59,12 +85,18 @@ export function UploadGarmentModal({
 
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState("");
+  const [subcategory, setSubcategory] = useState("");
   const [categoryConfirmed, setCategoryConfirmed] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedSeasonTags, setSelectedSeasonTags] = useState<string[]>([]);
   const [samples, setSamples] = useState<SampleGarmentOption[]>([]);
   const [samplesLoading, setSamplesLoading] = useState(false);
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
+  const [cropEditorOpen, setCropEditorOpen] = useState(false);
+  const [draftCrop, setDraftCrop] = useState<[number, number, number, number]>([0.15, 0.15, 0.7, 0.7]);
+  const [appliedCropBox, setAppliedCropBox] = useState<[number, number, number, number] | null>(null);
+  const [colorOverrideName, setColorOverrideName] = useState<string>("");
 
   // Unified operation token covering sample download, preview URL lifecycle, inspection, errors, and modal close.
   const operationSeqRef = useRef(0);
@@ -101,10 +133,16 @@ export function UploadGarmentModal({
       setError(null);
       setItemName("");
       setCategory("");
+      setSubcategory("");
       setCategoryConfirmed(false);
       setSelectedTags([]);
       setSelectedSeasonTags([]);
       setActiveSampleId(null);
+      setSelectedRegionId(null);
+      setCropEditorOpen(false);
+      setDraftCrop([0.15, 0.15, 0.7, 0.7]);
+      setAppliedCropBox(null);
+      setColorOverrideName("");
       return;
     }
     let cancelled = false;
@@ -153,15 +191,27 @@ export function UploadGarmentModal({
     opSeq: number,
     picked: File | null,
     presetName?: string,
-    sampleId?: string | null
+    sampleId?: string | null,
+    regionOpts?: {
+      selectedRegionId?: string | null;
+      cropBox?: [number, number, number, number] | null;
+      preserveForm?: boolean;
+    }
   ) => {
     if (opSeq !== operationSeqRef.current) return;
     setError(null);
-    setInspection(null);
-    setCategory("");
-    setCategoryConfirmed(false);
-    setActiveSampleId(sampleId ?? null);
-    setFile(picked);
+    if (!regionOpts?.preserveForm) {
+      setInspection(null);
+      setCategory("");
+      setSubcategory("");
+      setCategoryConfirmed(false);
+      setActiveSampleId(sampleId ?? null);
+      setFile(picked);
+      setSelectedRegionId(null);
+      setCropEditorOpen(false);
+      setAppliedCropBox(null);
+      setColorOverrideName("");
+    }
 
     if (!picked) {
       replacePreviewUrl(null);
@@ -169,26 +219,43 @@ export function UploadGarmentModal({
       return;
     }
 
-    const nextPreview = URL.createObjectURL(picked);
-    if (opSeq !== operationSeqRef.current) {
-      URL.revokeObjectURL(nextPreview);
-      return;
+    if (!regionOpts?.preserveForm) {
+      const nextPreview = URL.createObjectURL(picked);
+      if (opSeq !== operationSeqRef.current) {
+        URL.revokeObjectURL(nextPreview);
+        return;
+      }
+      replacePreviewUrl(nextPreview);
+      setItemName(presetName || stemName(picked.name));
     }
-    replacePreviewUrl(nextPreview);
-    setItemName(presetName || stemName(picked.name));
     setInspecting(true);
 
     try {
-      const result = await api.inspectPhoto(picked);
+      const result = await api.inspectPhoto(picked, {
+        selectedRegionId: regionOpts?.selectedRegionId ?? null,
+        cropBox: regionOpts?.cropBox ?? null,
+        categoryHint: regionOpts?.preserveForm ? category || null : suggestedHintCategory ?? null,
+      });
       if (opSeq !== operationSeqRef.current) return;
       setInspection(result);
-      if (result.suggested_category) {
-        setCategory(result.suggested_category);
-        setCategoryConfirmed(false);
+      setSelectedRegionId(result.color_analysis?.selected_region_id ?? regionOpts?.selectedRegionId ?? null);
+      if (result.color_analysis?.applied_bbox_norm && !regionOpts?.cropBox) {
+        setDraftCrop(result.color_analysis.applied_bbox_norm);
+      }
+      if (!regionOpts?.preserveForm) {
+        if (result.suggested_category) {
+          setCategory(result.suggested_category);
+          setCategoryConfirmed(false);
+        }
+        if (result.recognition_v2?.suggested_subcategory) {
+          setSubcategory(result.recognition_v2.suggested_subcategory);
+        } else {
+          setSubcategory("");
+        }
       }
     } catch (err) {
       if (opSeq !== operationSeqRef.current) return;
-      setInspection(null);
+      if (!regionOpts?.preserveForm) setInspection(null);
       setError(err instanceof Error ? err.message : "Could not process the selected photo.");
     } finally {
       if (opSeq === operationSeqRef.current) {
@@ -227,6 +294,7 @@ export function UploadGarmentModal({
     setInspection(null);
     setFile(null);
     setCategory("");
+    setSubcategory("");
     setCategoryConfirmed(false);
     setItemName(sample.name);
     setActiveSampleId(sample.id);
@@ -275,12 +343,24 @@ export function UploadGarmentModal({
     setSaving(true);
     setError(null);
     try {
+      const overridePreset = colorOverrideName
+        ? effectiveColorPresets.find((p) => p.name === colorOverrideName)
+        : null;
       const saved = await api.uploadItem({
         file,
         name: itemName.trim(),
         category,
+        subcategory: subcategory || null,
         styleTags: selectedTags,
         seasonTags: selectedSeasonTags,
+        recognitionModelVersion: inspection.recognition_v2?.model_version ?? null,
+        recognitionSuggestedCategory: inspection.recognition_v2?.suggested_category ?? null,
+        recognitionSuggestedSubcategory: inspection.recognition_v2?.suggested_subcategory ?? null,
+        recognitionConfidenceBand: inspection.recognition_v2?.confidence_band ?? null,
+        selectedRegionId: appliedCropBox ? null : selectedRegionId,
+        cropBox: appliedCropBox,
+        dominantColorNameOverride: colorOverrideName || null,
+        dominantColorHexOverride: overridePreset?.hex ?? null,
       });
       onSaved(saved);
       if (bulkQueue.length > 1 && bulkIndex + 1 < bulkQueue.length) {
@@ -458,11 +538,35 @@ export function UploadGarmentModal({
 
           {previewUrl && (
             <div className="upload-preview-row">
-              <img src={previewUrl} alt="Selected garment preview" className="upload-preview-img" />
+              <div style={{ position: "relative", display: "inline-block", flexShrink: 0, lineHeight: 0 }}>
+                <img src={previewUrl} alt="Selected garment preview" className="upload-preview-img" />
+                {(() => {
+                  const box = cropEditorOpen
+                    ? draftCrop
+                    : appliedCropBox ?? inspection?.color_analysis?.applied_bbox_norm ?? null;
+                  if (!box) return null;
+                  return (
+                    <div
+                      aria-label="Isolated garment colour region"
+                      style={{
+                        position: "absolute",
+                        left: `${Math.round(box[0] * 100)}%`,
+                        top: `${Math.round(box[1] * 100)}%`,
+                        width: `${Math.round(box[2] * 100)}%`,
+                        height: `${Math.round(box[3] * 100)}%`,
+                        border: "2px solid var(--green-700, #1f6b47)",
+                        borderRadius: 4,
+                        boxShadow: "0 0 0 1px rgba(255,255,255,0.85)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                  );
+                })()}
+              </div>
               <div>
                 {inspecting ? (
                   <div style={{ fontWeight: 600, color: "var(--green-800)" }}>
-                    Validating photo, checking for a garment, &amp; extracting CIE LAB palette…
+                    Validating photo, isolating garment region, &amp; extracting CIE LAB palette…
                   </div>
                 ) : inspection ? (
                   <>
@@ -485,22 +589,250 @@ export function UploadGarmentModal({
                         ))}
                       </span>
                       <span className="color-label-text">
-                        Dominant: <strong>{inspection.dominant_color_name}</strong>
+                        Dominant:{" "}
+                        <strong>{colorOverrideName || inspection.dominant_color_name}</strong>
+                        {colorOverrideName && " (manual override)"}
+                        {!colorOverrideName &&
+                          inspection.color_analysis?.secondary_colors &&
+                          inspection.color_analysis.secondary_colors.length > 0 && (
+                            <span style={{ color: "var(--ink-muted)", fontSize: 12 }}>
+                              {" "}
+                              · Accent:{" "}
+                              {inspection.color_analysis.secondary_colors
+                                .slice(0, 2)
+                                .map((s) => s.name)
+                                .join(", ")}
+                            </span>
+                          )}
                       </span>
                     </div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                      <span className="badge badge-wardiq">Connected: {inspection.color_extractor_version}</span>
+                      <span className="badge badge-wardiq">
+                        {inspection.color_analysis?.region_method
+                          ? `Region: ${inspection.color_analysis.region_method}`
+                          : `Connected: ${inspection.color_extractor_version}`}
+                      </span>
                       {inspection.garment_confidence != null && (
                         <span className="badge badge-wardiq">
-                          Garment verified ({Math.round(inspection.garment_confidence * 100)}%)
+                          Garment presence ({Math.round(inspection.garment_confidence * 100)}%)
                         </span>
                       )}
                     </div>
-                    {inspection.suggested_category ? (
+                    {inspection.color_analysis &&
+                      inspection.color_analysis.detected_regions.length >= 2 && (
+                        <div style={{ marginTop: 8 }}>
+                          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                            Multiple garments detected — choose which garment to colour-sample:
+                          </div>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {inspection.color_analysis.detected_regions.map((reg) => {
+                              const active = !appliedCropBox && selectedRegionId === reg.id;
+                              return (
+                                <button
+                                  key={reg.id}
+                                  type="button"
+                                  className={`tag-toggle ${active ? "selected" : ""}`}
+                                  style={{ fontSize: 11.5, padding: "2px 8px" }}
+                                  onClick={() => {
+                                    setAppliedCropBox(null);
+                                    setCropEditorOpen(false);
+                                    setSelectedRegionId(reg.id);
+                                    const opSeq = ++operationSeqRef.current;
+                                    void runInspection(opSeq, file, itemName, activeSampleId, {
+                                      selectedRegionId: reg.id,
+                                      cropBox: null,
+                                      preserveForm: true,
+                                    });
+                                  }}
+                                >
+                                  {reg.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ fontSize: 11.5 }}
+                        onClick={() => setCropEditorOpen((v) => !v)}
+                      >
+                        {cropEditorOpen ? "Hide crop region" : "Adjust colour region"}
+                      </button>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                        <span>Correct colour:</span>
+                        <select
+                          aria-label="Correct colour manually"
+                          className="select-input"
+                          style={{ padding: "3px 8px", fontSize: 12, width: "auto" }}
+                          value={colorOverrideName}
+                          onChange={(e) => setColorOverrideName(e.target.value)}
+                        >
+                          <option value="">Use extracted ({inspection.dominant_color_name})</option>
+                          {effectiveColorPresets.map((preset) => (
+                            <option key={preset.name} value={preset.name}>
+                              {preset.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {cropEditorOpen && (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          padding: 10,
+                          borderRadius: 8,
+                          background: "var(--surface-2, #f7f5f0)",
+                          border: "1px solid var(--border-subtle)",
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ marginBottom: 6, color: "var(--ink-muted)" }}>
+                          Adjust the rectangular region over the garment. Note: a rectangular crop can still include background in its corners.
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                          <label>
+                            Left ({Math.round(draftCrop[0] * 100)}%)
+                            <input
+                              type="range"
+                              min={0}
+                              max={80}
+                              value={Math.round(draftCrop[0] * 100)}
+                              onChange={(e) => {
+                                const x = Number(e.target.value) / 100;
+                                setDraftCrop([x, draftCrop[1], Math.min(draftCrop[2], 1 - x), draftCrop[3]]);
+                              }}
+                              style={{ width: "100%" }}
+                            />
+                          </label>
+                          <label>
+                            Top ({Math.round(draftCrop[1] * 100)}%)
+                            <input
+                              type="range"
+                              min={0}
+                              max={80}
+                              value={Math.round(draftCrop[1] * 100)}
+                              onChange={(e) => {
+                                const y = Number(e.target.value) / 100;
+                                setDraftCrop([draftCrop[0], y, draftCrop[2], Math.min(draftCrop[3], 1 - y)]);
+                              }}
+                              style={{ width: "100%" }}
+                            />
+                          </label>
+                          <label>
+                            Width ({Math.round(draftCrop[2] * 100)}%)
+                            <input
+                              type="range"
+                              min={10}
+                              max={Math.round((1 - draftCrop[0]) * 100)}
+                              value={Math.round(draftCrop[2] * 100)}
+                              onChange={(e) =>
+                                setDraftCrop([draftCrop[0], draftCrop[1], Number(e.target.value) / 100, draftCrop[3]])
+                              }
+                              style={{ width: "100%" }}
+                            />
+                          </label>
+                          <label>
+                            Height ({Math.round(draftCrop[3] * 100)}%)
+                            <input
+                              type="range"
+                              min={10}
+                              max={Math.round((1 - draftCrop[1]) * 100)}
+                              value={Math.round(draftCrop[3] * 100)}
+                              onChange={(e) =>
+                                setDraftCrop([draftCrop[0], draftCrop[1], draftCrop[2], Number(e.target.value) / 100])
+                              }
+                              style={{ width: "100%" }}
+                            />
+                          </label>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => {
+                              setAppliedCropBox(draftCrop);
+                              const opSeq = ++operationSeqRef.current;
+                              void runInspection(opSeq, file, itemName, activeSampleId, {
+                                selectedRegionId: null,
+                                cropBox: draftCrop,
+                                preserveForm: true,
+                              });
+                            }}
+                          >
+                            Apply crop region
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              setAppliedCropBox(null);
+                              setCropEditorOpen(false);
+                              const opSeq = ++operationSeqRef.current;
+                              void runInspection(opSeq, file, itemName, activeSampleId, {
+                                selectedRegionId: null,
+                                cropBox: null,
+                                preserveForm: true,
+                              });
+                            }}
+                          >
+                            Reset to auto
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {inspection.color_analysis?.warnings &&
+                      inspection.color_analysis.warnings.length > 0 && (
+                        <div className="alert-info" role="status" style={{ marginTop: 8, padding: "6px 10px", fontSize: 12 }}>
+                          {inspection.color_analysis.warnings.join(" ")}
+                        </div>
+                      )}
+                    {inspection.duplicate_matches && inspection.duplicate_matches.length > 0 && (
+                      <div className="alert-warning" role="status" style={{ marginTop: 8, padding: "8px 10px", fontSize: 12 }}>
+                        <strong>Duplicate photo notice:</strong> Matches existing wardrobe item{" "}
+                        <strong>{inspection.duplicate_matches[0].name}</strong>. You can still save this copy if intentional.
+                      </div>
+                    )}
+                    {inspection.recognition_v2?.multi_garment_warning && (
+                      <div className="alert-warning" role="status" style={{ marginTop: 8, padding: "8px 10px", fontSize: 12 }}>
+                        <strong>Multiple garments possible:</strong> {inspection.recognition_v2.note}
+                      </div>
+                    )}
+                    {inspection.recognition_v2 && inspection.recognition_v2.suggested_category ? (
+                      <div style={{ marginTop: 8, fontSize: 12, color: "var(--green-900)" }}>
+                        <Sparkles size={13} style={{ verticalAlign: "text-bottom" }} />{" "}
+                        <strong>Identity suggestion ({inspection.recognition_v2.confidence_band} band):</strong>{" "}
+                        {inspection.recognition_v2.suggested_subcategory_label ?? inspection.recognition_v2.suggested_category}{" "}
+                        <span style={{ color: "var(--ink-muted)" }}>
+                          ({categories.find((c) => c.id === inspection.recognition_v2?.suggested_category)?.label ?? inspection.recognition_v2.suggested_category} · {inspection.recognition_v2.model_version})
+                        </span>
+                        {inspection.recognition_v2.alternatives.length > 0 && (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                            {inspection.recognition_v2.alternatives.map((alt) => (
+                              <button
+                                key={alt.subcategory}
+                                type="button"
+                                className={`tag-toggle ${subcategory === alt.subcategory && category === alt.category ? "selected" : ""}`}
+                                style={{ fontSize: 11, padding: "2px 8px" }}
+                                onClick={() => {
+                                  setCategory(alt.category);
+                                  setSubcategory(alt.subcategory);
+                                  setCategoryConfirmed(true);
+                                }}
+                              >
+                                {alt.subcategory_label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : inspection.suggested_category ? (
                       <div style={{ marginTop: 8, fontSize: 12, color: "var(--green-800)" }}>
                         <Sparkles size={13} style={{ verticalAlign: "text-bottom" }} /> Model suggestion:{" "}
-                        <strong>{inspection.suggested_category}</strong> (
-                        {Math.round((inspection.prediction_confidence ?? 0) * 100)}%) — confirm or override below.
+                        <strong>{inspection.suggested_category}</strong> — confirm or override below.
                       </div>
                     ) : (
                       <div style={{ marginTop: 8, fontSize: 12, color: "var(--ink-muted)" }}>
@@ -541,8 +873,15 @@ export function UploadGarmentModal({
               className="select-input"
               value={category}
               onChange={(e) => {
-                setCategory(e.target.value);
-                setCategoryConfirmed(Boolean(e.target.value));
+                const nextCat = e.target.value;
+                setCategory(nextCat);
+                setCategoryConfirmed(Boolean(nextCat));
+                if (subcategory && subcategories.length > 0) {
+                  const match = subcategories.find((s) => s.id === subcategory);
+                  if (match && match.category !== nextCat) {
+                    setSubcategory("");
+                  }
+                }
               }}
               required
             >
@@ -588,6 +927,29 @@ export function UploadGarmentModal({
               </label>
             )}
           </div>
+
+          {category && subcategories.some((s) => s.category === category) && (
+            <div className="field-group">
+              <label className="field-label" htmlFor="garment-subcategory">
+                Garment type / subcategory (optional — distinguishes hoodie, shirt, T-shirt, etc.)
+              </label>
+              <select
+                id="garment-subcategory"
+                className="select-input"
+                value={subcategory}
+                onChange={(e) => setSubcategory(e.target.value)}
+              >
+                <option value="">Unspecified subcategory</option>
+                {subcategories
+                  .filter((s) => s.category === category)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           <div className="field-group">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

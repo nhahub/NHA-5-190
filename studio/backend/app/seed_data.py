@@ -34,7 +34,8 @@ DEMO_TEMPLATES: list[dict[str, Any]] = [
         "name": "Tariq",
         "subtitle": "Weekend Utility",
         "persona_note": (
-            "Relaxed knitwear, denim, khaki chinos, olive layering, and utility jackets with no bag — "
+            "Relaxed knitwear, denim, khaki chinos, olive layering, and utility jackets with no "
+            "bag — "
             "includes preloaded feedback events to illustrate preference-driven reranking."
         ),
         "default_occasion": "casual",
@@ -45,7 +46,8 @@ DEMO_TEMPLATES: list[dict[str, Any]] = [
         "name": "Layla",
         "subtitle": "Studio Editorial",
         "persona_note": (
-            "Dress-forward evening and studio wardrobe across three dresses, tailored outerwear, and "
+            "Dress-forward evening and studio wardrobe across three dresses, tailored outerwear, "
+            "and "
             "three footwear options, plus three tops waiting for a bottom to unlock separates."
         ),
         "default_occasion": "evening",
@@ -323,7 +325,9 @@ TEMPLATE_ITEMS: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-_SEED_ASSET_CACHE: dict[str, tuple[bytes, int, int, dict[str, Any], list[float] | None, str | None]] = {}
+_SEED_ASSET_CACHE: dict[
+    str, tuple[bytes, int, int, dict[str, Any], list[float] | None, str | None]
+] = {}
 
 
 def list_demo_template_summaries() -> list[dict[str, Any]]:
@@ -350,7 +354,7 @@ def _load_seed_asset(
     with Image.open(src_path) as raw_img:
         rgb = raw_img.convert("RGB")
         jpeg_bytes, width, height = encode_garment_jpeg(rgb)
-        color_info = adapter.extract_color_features(rgb)
+        color_info = adapter.extract_color_features(rgb, use_ml_segmentation=False)
         clip_embedding, clip_model_version = adapter.extract_clip_embedding(rgb)
     result = (jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version)
     _SEED_ASSET_CACHE[key] = result
@@ -395,8 +399,8 @@ def populate_demo_wardrobe_for_user(
 
     try:
         for idx, spec in enumerate(specs):
-            jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version = _load_seed_asset(
-                spec["asset"], adapter, seed_assets_dir=seed_assets_dir
+            jpeg_bytes, width, height, color_info, clip_embedding, clip_model_version = (
+                _load_seed_asset(spec["asset"], adapter, seed_assets_dir=seed_assets_dir)
             )
             item_id = f"{demo_user_id}_{spec['slug']}"
             storage_key = storage.generate_key("demos", demo_user_id, "jpg")
@@ -411,13 +415,26 @@ def populate_demo_wardrobe_for_user(
                     "name": spec["name"],
                     "category": spec["category"],
                     "style_tags": list(spec["style_tags"]),
-                    "season_tags": list(spec.get("season_tags") or _default_demo_season_tags(spec["name"], spec["category"])),
+                    "season_tags": list(
+                        spec.get("season_tags")
+                        or _default_demo_season_tags(spec["name"], spec["category"])
+                    ),
                     "storage_key": storage_key,
                     "storage_backend": storage.backend_name,
                     "dominant_color_name": color_info["dominant_color_name"],
                     "dominant_color_hex": color_info["dominant_color_hex"],
                     "color_palette": color_info["color_palette"],
                     "color_extractor_version": color_info["color_extractor_version"],
+                    "color_region_method": color_info.get(
+                        "color_region_method", "border_foreground_v1"
+                    ),
+                    "color_selection_mode": color_info.get(
+                        "color_selection_mode", "auto_border_foreground"
+                    ),
+                    "color_warnings": color_info.get("color_warnings", []),
+                    "color_secondary": color_info.get("color_secondary", []),
+                    "color_is_multicolour": bool(color_info.get("color_is_multicolour", False)),
+                    "color_crop_box": color_info.get("color_crop_box"),
                     "category_source": "seeded_demo_copy",
                     "predicted_category": None,
                     "prediction_confidence": None,
@@ -468,7 +485,9 @@ def populate_demo_wardrobe_for_user(
                 target_type="outfit",
                 target_id=disliked_outfit,
                 action="dislike",
-                occurred_at=(base_time + timedelta(hours=2, minutes=5)).isoformat(timespec="microseconds"),
+                occurred_at=(base_time + timedelta(hours=2, minutes=5)).isoformat(
+                    timespec="microseconds"
+                ),
                 source="explicit_user",
             )
     except Exception:

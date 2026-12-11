@@ -426,9 +426,139 @@ test.describe.serial("Real-ML Full-Stack Browser Journeys (requires pinned CLIP 
     // Trip / Packing Capsule Planner (live M3/M4 capsule)
     await page.getByRole("button", { name: "Plan Trip" }).click();
     await page.getByRole("button", { name: "Build Packing Capsule" }).click();
-    await expect(page.getByText(/Pack \d+ versatile piece/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Packing Checklist \(\d+ pieces\)/i)).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: path.join(shotsDir, "14-trip-packing-planner.png") });
 
+    await ctx.close();
+  });
+
+  test("6. Studio v2 real-ML journey: unified weather, lock, replace, undo, exclude, availability, Style-this-new-piece, pagination, mobile layout & budget preferences", async ({
+    browser,
+  }) => {
+    const shotsDir = ensureScreenshotDir();
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    // Start isolated Nadia demo (rich multi-category wardrobe with 13 garments)
+    await page.goto(server.baseUrl);
+    await page.getByRole("button", { name: /Nadia · Minimalist/i }).click();
+    await expect(page.getByText("Isolated Demo Session")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("heading", { name: /Ranked Outfits for Nadia/i })).toBeVisible({ timeout: 30_000 });
+
+    // Record any console or uncaught page errors across the entire signed-in journey
+    const consoleErrors: string[] = [];
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text());
+    });
+    page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+    // 1. Unified Outfit Studio: select manual Cool weather, open Piece Controls, Lock piece #1, Generate another, Replace unlocked piece #2, Undo, Exclude & Clear
+    const studio = page.locator('div[aria-label="Generate today\'s outfit"]');
+    await studio.getByRole("button", { name: "Cool", exact: true }).click();
+    await expect(studio.getByText(/Cool weather/i)).toBeVisible();
+    await studio.getByRole("button", { name: /Lock & Customize Outfit/i }).click();
+    await studio.getByRole("button", { name: "Lock", exact: true }).first().click();
+    await expect(studio.getByRole("button", { name: "Locked", exact: true }).first()).toBeVisible();
+
+    await studio.getByRole("button", { name: "Generate another", exact: true }).click();
+    await expect(studio.getByRole("button", { name: /Previous \(1\)/i })).toBeVisible({ timeout: 20_000 });
+    await expect(studio.getByText(/weather|season tags/i).first()).toBeVisible();
+
+    // Replace an unlocked piece (nth(1)) while Cool weather remains active
+    await studio.getByRole("button", { name: "Replace", exact: true }).nth(1).click();
+    await expect(studio.getByText(/Same-role replacement options/i)).toBeVisible({ timeout: 20_000 });
+    await expect(studio.getByText(/Ranking valid replacements/i)).toBeHidden({ timeout: 20_000 });
+    await expect(studio.getByText(/Studio weather preference \(Cool\)/i).nth(1)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "15-unified-weather-lock-replace.png"), fullPage: false });
+    const useBtn = studio.getByRole("button", { name: "Use piece", exact: true }).first();
+    if (await useBtn.isVisible()) {
+      await useBtn.click();
+      await expect(studio.getByRole("button", { name: /Previous \(2\)/i })).toBeVisible();
+    }
+    // Undo back to previous outfit
+    await studio.getByRole("button", { name: /Previous \(/i }).click();
+
+    // Verify mobile viewport (390px) has no horizontal overflow on the unified weather + piece controls screen
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(mobileOverflow).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: path.join(shotsDir, "16-unified-weather-mobile-390px.png"), fullPage: false });
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Exclude an unlocked piece & clear exclusions
+    await studio.getByRole("button", { name: "Exclude", exact: true }).nth(1).click();
+    await expect(studio.getByRole("button", { name: /Clear exclusions \(1\)/i })).toBeVisible({ timeout: 20_000 });
+    await studio.getByRole("button", { name: /Clear exclusions \(1\)/i }).click();
+
+    // Open Connected Wardrobe Additions (reliable v2 gap + verified text-only NORI link + pending_review disclosure)
+    await studio.getByRole("button", { name: /Explore Additions/i }).click();
+    await expect(studio.getByText(/exact structural outfits/i)).toBeVisible({ timeout: 20_000 });
+    await expect(studio.getByText(/pending_review/i).first()).toBeVisible();
+    const catalogPanel = studio.getByTestId("egyptian-brand-catalog-panel");
+    await expect(catalogPanel).toBeVisible();
+    await expect(catalogPanel.locator("img")).toHaveCount(0);
+    await expect(catalogPanel.getByText(/NORI — Black Zip-Up Jacket/i)).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "18-egyptian-link-only-catalog.png"), fullPage: false });
+
+    // 2. Pagination: click "Load more outfits" when >12 valid candidates exist
+    const loadMoreBtn = page.getByRole("button", { name: /Load more outfits/i });
+    if (await loadMoreBtn.isVisible()) {
+      const beforeCount = await page.locator("article.outfit-card").count();
+      await loadMoreBtn.click();
+      await expect.poll(async () => page.locator("article.outfit-card").count()).toBeGreaterThan(beforeCount);
+    }
+
+    // 3. Upload a real sample garment & verify garment-focused colour extraction + "Style this new piece"
+    await page.getByRole("button", { name: /Upload photo/i }).click();
+    const upDlg = page.getByRole("dialog");
+    await upDlg.getByRole("button", { name: /Camel Tailored Wool Coat/i }).click();
+    await expect(upDlg.getByText(/Photo verified/i)).toBeVisible({ timeout: 45_000 });
+    await expect(upDlg.getByRole("button", { name: "Adjust colour region" })).toBeVisible();
+    await page.screenshot({ path: path.join(shotsDir, "17-garment-color-upload.png"), fullPage: false });
+    await upDlg.locator("#garment-category").selectOption("outerwear");
+    await upDlg.getByRole("button", { name: "Save to wardrobe" }).click();
+    await expect(upDlg).toBeHidden({ timeout: 45_000 });
+
+    const styleNewBtn = page.getByRole("button", { name: /Style this new piece/i });
+    await expect(styleNewBtn).toBeVisible();
+    await styleNewBtn.click();
+    await expect(page.getByText(/Styling around piece:/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("article.outfit-card").first()).toBeVisible();
+
+    // 3b. Realistic 5-day Balanced Trip Planner on Nadia's real wardrobe
+    await page.getByRole("button", { name: "Plan Trip", exact: true }).click();
+    await page.getByRole("button", { name: "5 days", exact: true }).click();
+    await page.getByRole("button", { name: "Build Packing Capsule", exact: true }).click();
+    await expect(page.getByText(/Day-by-Day Outfits \(5\/5 days\)/i)).toBeVisible({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(shotsDir, "19-realistic-trip-planner-5day.png"), fullPage: false });
+
+    // 4. Wardrobe availability toggle (Available -> In Laundry)
+    await page.getByRole("button", { name: /Wardrobe \(/i }).click();
+    const availBtn = page.getByRole("button", { name: "Available", exact: true }).first();
+    await availBtn.click();
+    await expect(page.getByRole("button", { name: "In Laundry", exact: true }).first()).toBeVisible({ timeout: 15_000 });
+
+    // 5. Settings: save optional EGP budget, separate sizes, and shopping preference & verify persistence on reload
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel(/Max item budget \(EGP\)/i).fill("2400");
+    await page.getByLabel(/Top \/ Outerwear size/i).fill("L");
+    await page.getByLabel(/Bottom size/i).fill("32");
+    await page.getByLabel(/Footwear size/i).fill("42");
+    await page.getByLabel(/Shopping preference/i).selectOption("menswear");
+    await page.getByRole("button", { name: "Save preferences" }).click();
+    await expect(page.getByText(/Profile and occasion preferences saved/i)).toBeVisible({ timeout: 15_000 });
+
+    await page.reload();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page.getByLabel(/Max item budget \(EGP\)/i)).toHaveValue("2400");
+    await expect(page.getByLabel(/Top \/ Outerwear size/i)).toHaveValue("L");
+    await expect(page.getByLabel(/Bottom size/i)).toHaveValue("32");
+    await expect(page.getByLabel(/Footwear size/i)).toHaveValue("42");
+    await expect(page.getByLabel(/Shopping preference/i)).toHaveValue("menswear");
+
+    expect(consoleErrors).toEqual([]);
     await ctx.close();
   });
 });

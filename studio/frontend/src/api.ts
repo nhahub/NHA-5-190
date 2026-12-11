@@ -3,12 +3,16 @@ import type {
   AdminUserDetailResponse,
   AdminUserSummary,
   AuthSessionResponse,
+  CatalogMatchesResponse,
+  ControlledOutfitResponse,
   GarmentItem,
   MetadataResponse,
   PhotoInspectionResponse,
   ProjectStatusResponse,
   RecommendationResponse,
   RecommendationViewMode,
+  ReliableGapV2Response,
+  ReplacePieceResponse,
   SampleGarmentOption,
   SavedOutfitRecord,
   TodayOutfitResponse,
@@ -171,6 +175,11 @@ export const api = {
     style_preferences?: string[];
     avoided_colors?: string[];
     onboarding_completed?: boolean;
+    max_budget_egp?: number | null;
+    size_top?: string | null;
+    size_bottom?: string | null;
+    size_footwear?: string | null;
+    shopping_preference?: string;
   }): Promise<UserPublic> {
     return request<UserPublic>("/api/account", {
       method: "PATCH",
@@ -279,9 +288,19 @@ export const api = {
     return new File([blob], sample.filename, { type: blob.type || "image/jpeg" });
   },
 
-  inspectPhoto(file: File): Promise<PhotoInspectionResponse> {
+  inspectPhoto(
+    file: File,
+    options?: {
+      selectedRegionId?: string | null;
+      cropBox?: [number, number, number, number] | null;
+      categoryHint?: string | null;
+    }
+  ): Promise<PhotoInspectionResponse> {
     const form = new FormData();
     form.append("file", file);
+    if (options?.selectedRegionId) form.append("selected_region_id", options.selectedRegionId);
+    if (options?.cropBox) form.append("crop_box", JSON.stringify(options.cropBox));
+    if (options?.categoryHint) form.append("category_hint", options.categoryHint);
     return request<PhotoInspectionResponse>("/api/uploads/inspect", {
       method: "POST",
       body: form,
@@ -292,16 +311,52 @@ export const api = {
     file: File;
     name: string;
     category: string;
+    subcategory?: string | null;
+    availability?: "available" | "laundry" | "unavailable";
     styleTags: string[];
     seasonTags?: string[];
+    recognitionModelVersion?: string | null;
+    recognitionSuggestedCategory?: string | null;
+    recognitionSuggestedSubcategory?: string | null;
+    recognitionConfidenceBand?: string | null;
+    selectedRegionId?: string | null;
+    cropBox?: [number, number, number, number] | null;
+    dominantColorNameOverride?: string | null;
+    dominantColorHexOverride?: string | null;
   }): Promise<GarmentItem> {
     const form = new FormData();
     form.append("file", payload.file);
     form.append("name", payload.name);
     form.append("category", payload.category);
+    if (payload.subcategory) form.append("subcategory", payload.subcategory);
+    if (payload.availability) form.append("availability", payload.availability);
     form.append("style_tags", JSON.stringify(payload.styleTags));
     if (payload.seasonTags) {
       form.append("season_tags", JSON.stringify(payload.seasonTags));
+    }
+    if (payload.recognitionModelVersion) {
+      form.append("recognition_model_version", payload.recognitionModelVersion);
+    }
+    if (payload.recognitionSuggestedCategory) {
+      form.append("recognition_suggested_category", payload.recognitionSuggestedCategory);
+    }
+    if (payload.recognitionSuggestedSubcategory) {
+      form.append("recognition_suggested_subcategory", payload.recognitionSuggestedSubcategory);
+    }
+    if (payload.recognitionConfidenceBand) {
+      form.append("recognition_confidence_band", payload.recognitionConfidenceBand);
+    }
+    if (payload.selectedRegionId) {
+      form.append("selected_region_id", payload.selectedRegionId);
+    }
+    if (payload.cropBox) {
+      form.append("crop_box", JSON.stringify(payload.cropBox));
+    }
+    if (payload.dominantColorNameOverride) {
+      form.append("dominant_color_name_override", payload.dominantColorNameOverride);
+      if (payload.dominantColorHexOverride) {
+        form.append("dominant_color_hex_override", payload.dominantColorHexOverride);
+      }
     }
     return request<GarmentItem>("/api/wardrobe/items", {
       method: "POST",
@@ -311,10 +366,39 @@ export const api = {
 
   updateItem(
     itemId: string,
-    payload: { name?: string; category?: string; style_tags?: string[]; season_tags?: string[] }
+    payload: {
+      name?: string;
+      category?: string;
+      subcategory?: string | null;
+      availability?: "available" | "laundry" | "unavailable";
+      style_tags?: string[];
+      season_tags?: string[];
+      dominant_color_name?: string;
+      dominant_color_hex?: string;
+    }
   ): Promise<GarmentItem> {
     return request<GarmentItem>(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, {
       method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  reanalyzeItemColor(
+    itemId: string,
+    payload: {
+      selected_region_id?: string | null;
+      crop_box?: [number, number, number, number] | null;
+      apply?: boolean;
+    }
+  ): Promise<{
+    item_id: string;
+    applied: boolean;
+    color_analysis: import("./types").GarmentColorAnalysis;
+    item: GarmentItem | null;
+  }> {
+    return request(`/api/wardrobe/items/${encodeURIComponent(itemId)}/reanalyze-color`, {
+      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
@@ -331,11 +415,13 @@ export const api = {
     occasion: string,
     limit = 12,
     viewMode: RecommendationViewMode = "model_rank",
-    anchorItemId?: string | null
+    anchorItemId?: string | null,
+    offset = 0
   ): Promise<RecommendationResponse> {
     const params = new URLSearchParams({
       occasion,
       limit: String(limit),
+      offset: String(offset),
       view_mode: viewMode,
     });
     if (anchorItemId) {
@@ -384,6 +470,14 @@ export const api = {
     days: number;
     occasions: string[];
     weather?: string | null;
+    packing_mode?: "balanced" | "light";
+    laundry_available?: boolean;
+    laundry_after_day?: number | null;
+    allow_top_reuse?: boolean;
+    must_pack_item_ids?: string[];
+    excluded_item_ids?: string[];
+    plan_seed?: number;
+    avoid_plan_signature?: string | null;
   }): Promise<TripPlanResponse> {
     return request<TripPlanResponse>("/api/planner/trip", {
       method: "POST",
@@ -394,13 +488,69 @@ export const api = {
 
   submitFeedback(
     outfitId: string,
-    action: "like" | "dislike" | "clear"
+    action: "like" | "dislike" | "clear",
+    options?: { dislikeReason?: string; dislikeNote?: string }
   ): Promise<{ event_id: string; action: string }> {
+    const body: Record<string, string> = { outfit_id: outfitId, action };
+    if (options?.dislikeReason) {
+      body.dislike_reason = options.dislikeReason;
+      if (options.dislikeNote) body.dislike_note = options.dislikeNote;
+    }
     return request<{ event_id: string; action: string }>("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ outfit_id: outfitId, action }),
+      body: JSON.stringify(body),
     });
+  },
+
+  generateControlledOutfit(payload: {
+    occasion: string;
+    weather?: string | null;
+    locked_item_ids?: string[];
+    excluded_item_ids?: string[];
+    shown_outfit_ids?: string[];
+    previous_outfit_id?: string | null;
+    record_shown?: boolean;
+  }): Promise<ControlledOutfitResponse> {
+    return request<ControlledOutfitResponse>("/api/recommendations/controlled", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  replaceOutfitPiece(payload: {
+    occasion: string;
+    weather?: string | null;
+    current_outfit_item_ids: string[];
+    replace_item_id: string;
+    locked_item_ids?: string[];
+    excluded_item_ids?: string[];
+    limit?: number;
+  }): Promise<ReplacePieceResponse> {
+    return request<ReplacePieceResponse>("/api/recommendations/replace-piece", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  clearShownHistory(occasion?: string): Promise<{ cleared: number }> {
+    const qs = occasion ? `?occasion=${encodeURIComponent(occasion)}` : "";
+    return request<{ cleared: number }>(`/api/recommendations/shown-history${qs}`, {
+      method: "DELETE",
+    });
+  },
+
+  getReliableGapsV2(occasion?: string): Promise<ReliableGapV2Response> {
+    const qs = occasion ? `?occasion=${encodeURIComponent(occasion)}` : "";
+    return request<ReliableGapV2Response>(`/api/gaps/v2${qs}`);
+  },
+
+  getCatalogMatches(occasion?: string, limit = 3): Promise<CatalogMatchesResponse> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (occasion) params.set("occasion", occasion);
+    return request<CatalogMatchesResponse>(`/api/catalog/matches?${params.toString()}`);
   },
 
   getSavedOutfits(): Promise<SavedOutfitRecord[]> {

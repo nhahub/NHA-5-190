@@ -1,26 +1,26 @@
-"""Comprehensive backend test suite for WARDIQ Studio v2 (Auth, Garment Detector, Ownership, Admin, Demo, Migration)."""
+"""Comprehensive backend test suite for WARDIQ Studio v2 (Auth, Garment Detector, Ownership, Admin,
+Demo, Migration).
+"""
 
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
-from PIL import Image
-
 from app.config import SEED_ASSETS_DIR, SecuritySettings
 from app.db import StudioDatabase
 from app.garment_detector import REJECTED_MESSAGE, UNCERTAIN_MESSAGE, GarmentDetectionResult
 from app.main import create_app
-from app.migrations import get_schema_version, run_migrations
+from app.migrations import LATEST_SCHEMA_VERSION, get_schema_version, run_migrations
 from app.security import hash_password
 from app.seed_data import cleanup_expired_demo_sessions
-
-import os
+from fastapi.testclient import TestClient
+from PIL import Image
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
@@ -53,7 +53,9 @@ def app_factory(tmp_path: Path):
     db_path = tmp_path / "studio_test.db"
     storage_dir = tmp_path / "uploads"
 
-    def _build(*, security_settings: SecuritySettings | None = None, checkpoint_path: str | None = None):
+    def _build(
+        *, security_settings: SecuritySettings | None = None, checkpoint_path: str | None = None
+    ):
         settings = security_settings or SecuritySettings(
             session_secret="test-pepper-secret-do-not-use-in-prod",
             cookie_secure=False,
@@ -83,12 +85,16 @@ def _register_user(client: TestClient, name: str, email: str, password: str) -> 
 
 
 def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
-    """Verify real CLIP garment screening on hoodie, garments, sky, pet, screenshot, uncertain, and invalid files."""
+    """Verify real CLIP garment screening on hoodie, garments, sky, pet, screenshot, uncertain, and
+    invalid files.
+    """
     build, _db_path, storage_dir = app_factory
     app = build()
 
     with TestClient(app) as client:
-        reg = _register_user(client, "Detector Tester", "detector@example.com", "garment detector passphrase 2026")
+        reg = _register_user(
+            client, "Detector Tester", "detector@example.com", "garment detector passphrase 2026"
+        )
         csrf = reg["csrf_token"]
 
         # 1. Real garment photo -> accepted on preview AND final save
@@ -112,7 +118,11 @@ def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
         assert save_hoodie.json()["name"] == "Black Hoodie"
 
         # 2. Other real clothing photos -> accepted on preview
-        for garment_file in ("nadia_top_white_tee.jpg", "nadia_shoe_white_sneakers.jpg", "layla_dress_emerald_midi.jpg"):
+        for garment_file in (
+            "nadia_top_white_tee.jpg",
+            "nadia_shoe_white_sneakers.jpg",
+            "layla_dress_emerald_midi.jpg",
+        ):
             res = client.post(
                 "/api/uploads/inspect",
                 files={"file": (garment_file, _seed_photo_bytes(garment_file), "image/jpeg")},
@@ -121,7 +131,8 @@ def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
             assert res.status_code == 200, f"{garment_file}: {res.text}"
             assert res.json()["garment_check_status"] == "accepted"
 
-        # 3. Clearly non-clothing photos (sky, pet, screenshot) -> rejected on BOTH preview AND direct final save
+        # 3. Clearly non-clothing photos (sky, pet, screenshot) -> rejected on BOTH preview AND
+        # direct final save
         non_clothing_cases = [
             ("sample_sky.jpg", "image/jpeg"),
             ("sample_pet.jpg", "image/jpeg"),
@@ -137,7 +148,9 @@ def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
                 files={"file": (fname, raw, mime)},
                 headers=_csrf_headers(csrf),
             )
-            assert preview_res.status_code == 422, f"Expected 422 for {fname}, got {preview_res.status_code}: {preview_res.text}"
+            assert preview_res.status_code == 422, (
+                f"Expected 422 for {fname}, got {preview_res.status_code}: {preview_res.text}"
+            )
             assert preview_res.json()["detail"] == REJECTED_MESSAGE
 
             # Direct save (skipping preview) MUST enforce the exact same rejection!
@@ -150,7 +163,8 @@ def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
             assert save_res.status_code == 422, f"Direct save must reject {fname}: {save_res.text}"
             assert save_res.json()["detail"] == REJECTED_MESSAGE
 
-        # 4. Uncertain garment image -> returns 422 asking for a clearer photo on both preview & save
+        # 4. Uncertain garment image -> returns 422 asking for a clearer photo on both preview &
+        # save
         uncertain_res = GarmentDetectionResult(
             decision="uncertain",
             garment_confidence=0.52,
@@ -187,7 +201,13 @@ def test_garment_detector_preview_and_save_enforcement(app_factory) -> None:
         # 5. Invalid non-image file -> rejected with 400
         invalid_res = client.post(
             "/api/uploads/inspect",
-            files={"file": ("not_an_image.jpg", b"plain text masquerading as a photo " * 15, "image/jpeg")},
+            files={
+                "file": (
+                    "not_an_image.jpg",
+                    b"plain text masquerading as a photo " * 15,
+                    "image/jpeg",
+                )
+            },
             headers=_csrf_headers(csrf),
         )
         assert invalid_res.status_code == 400
@@ -211,7 +231,10 @@ def test_registration_duplicate_email_long_passphrase_and_login(app_factory) -> 
         )
         assert short_res.status_code == 400
 
-        long_passphrase = "my very long editorial wardrobe passphrase with spaces and punctuation 2026! #wardiq-studio-secure"
+        long_passphrase = (
+            "my very long editorial wardrobe passphrase with spaces and punctuation 2026! "
+            "#wardiq-studio-secure"
+        )
         reg = _register_user(client, "Alice Designer", "  Alice@Example.com ", long_passphrase)
         assert reg["user"]["role"] == "user"
         assert reg["user"]["email"] == "Alice@Example.com"
@@ -219,7 +242,11 @@ def test_registration_duplicate_email_long_passphrase_and_login(app_factory) -> 
 
         dup_res = client.post(
             "/api/auth/register",
-            json={"name": "Alice 2", "email": "alice@example.com", "password": "another valid passphrase"},
+            json={
+                "name": "Alice 2",
+                "email": "alice@example.com",
+                "password": "another valid passphrase",
+            },
         )
         assert dup_res.status_code == 409
 
@@ -343,16 +370,38 @@ def test_user_ownership_isolation_saved_outfits_and_account_deletion_cleanup(app
         ).json()
         bottom_a = client_a.post(
             "/api/wardrobe/items",
-            files={"file": ("bottom.png", _seed_photo_bytes("nadia_bottom_black_trousers.jpg", as_format="PNG"), "image/png")},
-            data={"name": "A Navy Trousers", "category": "bottom", "style_tags": "tailored,smart_casual"},
+            files={
+                "file": (
+                    "bottom.png",
+                    _seed_photo_bytes("nadia_bottom_black_trousers.jpg", as_format="PNG"),
+                    "image/png",
+                )
+            },
+            data={
+                "name": "A Navy Trousers",
+                "category": "bottom",
+                "style_tags": "tailored,smart_casual",
+            },
             headers=_csrf_headers(csrf_a),
         ).json()
         shoe_a = client_a.post(
             "/api/wardrobe/items",
-            files={"file": ("shoe.webp", _seed_photo_bytes("nadia_shoe_white_sneakers.jpg", as_format="WEBP"), "image/webp")},
-            data={"name": "A Leather Loafers", "category": "footwear", "style_tags": "smart_casual"},
+            files={
+                "file": (
+                    "shoe.webp",
+                    _seed_photo_bytes("nadia_shoe_white_sneakers.jpg", as_format="WEBP"),
+                    "image/webp",
+                )
+            },
+            data={
+                "name": "A Leather Loafers",
+                "category": "footwear",
+                "style_tags": "smart_casual",
+            },
             headers=_csrf_headers(csrf_a),
         ).json()
+
+        assert bottom_a["id"] and shoe_a["id"]
 
         assert client_a.get(top_a["photo_url"]).status_code == 200
         assert client_b.get(top_a["photo_url"]).status_code in (403, 404)
@@ -387,7 +436,9 @@ def test_user_ownership_isolation_saved_outfits_and_account_deletion_cleanup(app
         assert saved.status_code == 201
         assert saved.json()["has_missing_items"] is False
 
-        del_top = client_a.delete(f"/api/wardrobe/items/{top_a['id']}", headers=_csrf_headers(csrf_a))
+        del_top = client_a.delete(
+            f"/api/wardrobe/items/{top_a['id']}", headers=_csrf_headers(csrf_a)
+        )
         assert del_top.status_code == 200
         saved_after = client_a.get("/api/saved-outfits").json()
         assert len(saved_after) == 1
@@ -415,7 +466,9 @@ def test_user_ownership_isolation_saved_outfits_and_account_deletion_cleanup(app
         assert client_a.get("/api/auth/me").status_code == 401
 
 
-def test_admin_permissions_readonly_inspection_disable_audit_and_last_admin_guard(app_factory) -> None:
+def test_admin_permissions_readonly_inspection_disable_audit_and_last_admin_guard(
+    app_factory,
+) -> None:
     build, db_path, _storage_dir = app_factory
     app = build()
 
@@ -431,13 +484,17 @@ def test_admin_permissions_readonly_inspection_disable_audit_and_last_admin_guar
     )
 
     with TestClient(app) as user_client, TestClient(app) as admin_client:
-        member = _register_user(user_client, "Hana Member", "hana@example.com", "hana passphrase 888")
+        member = _register_user(
+            user_client, "Hana Member", "hana@example.com", "hana passphrase 888"
+        )
         csrf_u = member["csrf_token"]
         member_id = member["user"]["id"]
 
         item = user_client.post(
             "/api/wardrobe/items",
-            files={"file": ("coat.jpg", _seed_photo_bytes("layla_outer_trench_coat.jpg"), "image/jpeg")},
+            files={
+                "file": ("coat.jpg", _seed_photo_bytes("layla_outer_trench_coat.jpg"), "image/jpeg")
+            },
             data={"name": "Hana Coat", "category": "outerwear"},
             headers=_csrf_headers(csrf_u),
         ).json()
@@ -547,7 +604,9 @@ def test_isolated_demo_sessions_reset_guard_and_expiration_cleanup(app_factory) 
             headers=_csrf_headers(csrf_reg),
         ).json()
 
-        assert reg_client.post("/api/demo/reset", headers=_csrf_headers(csrf_reg)).status_code == 403
+        assert (
+            reg_client.post("/api/demo/reset", headers=_csrf_headers(csrf_reg)).status_code == 403
+        )
 
         from app.seed_data import TEMPLATE_ITEMS
 
@@ -559,7 +618,9 @@ def test_isolated_demo_sessions_reset_guard_and_expiration_cleanup(app_factory) 
 
         uploaded_d1 = demo1.post(
             "/api/wardrobe/items",
-            files={"file": ("coat.jpg", _seed_photo_bytes("layla_outer_trench_coat.jpg"), "image/jpeg")},
+            files={
+                "file": ("coat.jpg", _seed_photo_bytes("layla_outer_trench_coat.jpg"), "image/jpeg")
+            },
             data={"name": "Demo 1 Only Coat", "category": "outerwear"},
             headers=_csrf_headers(csrf_d1),
         ).json()
@@ -627,12 +688,14 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
         """
     )
     conn.execute(
-        "INSERT INTO profiles VALUES ('nadia_capsule','Nadia','Minimalist','Note','smart_casual','Hint',1)"
+        "INSERT INTO profiles VALUES "
+        "('nadia_capsule','Nadia','Minimalist','Note','smart_casual','Hint',1)"
     )
     conn.execute(
         """
         INSERT INTO wardrobe_items VALUES (
-            'nadia_tee','nadia_capsule','White Tee','top','["casual"]','nadia_capsule/nadia_tee.jpg',
+            'nadia_tee','nadia_capsule','White Tee','top',
+            '["casual"]','nadia_capsule/nadia_tee.jpg',
             'White','#ffffff','[]','wardiq.color.v1','seeded_curated',NULL,NULL,300,300,
             '2026-11-20T10:00:00+00:00','2026-11-20T10:00:00+00:00'
         )
@@ -649,8 +712,8 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
     conn.close()
 
     applied = run_migrations(legacy_db)
-    assert len(applied) == 4
-    assert get_schema_version(legacy_db) == 4
+    assert len(applied) == LATEST_SCHEMA_VERSION
+    assert get_schema_version(legacy_db) == LATEST_SCHEMA_VERSION
     assert run_migrations(legacy_db) == []
 
     db = StudioDatabase(db_path=legacy_db, auto_migrate=False)
@@ -663,15 +726,20 @@ def test_legacy_v1_schema_migration_preserves_existing_data(tmp_path: Path) -> N
 
 
 def test_wardiq_ml_pipeline_context_null_rerank_and_wus(app_factory) -> None:
-    """Verify real WARDIQ ContextScorer null preservation, M4 rerank, pair_features, and WUS integration."""
+    """Verify real WARDIQ ContextScorer null preservation, M4 rerank, pair_features, and WUS
+    integration.
+    """
     build, _db_path, _storage_dir = app_factory
     app = build()
 
     with TestClient(app) as client:
-        reg = _register_user(client, "Pipeline Verifier", "pipeline@example.com", "pipeline verifier passphrase")
+        reg = _register_user(
+            client, "Pipeline Verifier", "pipeline@example.com", "pipeline verifier passphrase"
+        )
         csrf = reg["csrf_token"]
 
-        # Upload 3 garments WITH NO style_tags -> ContextScorer MUST return explicit null (no fabricated score)
+        # Upload 3 garments WITH NO style_tags -> ContextScorer MUST return explicit null (no
+        # fabricated score)
         uploads = [
             ("nadia_top_white_tee.jpg", "Plain Tee", "top"),
             ("nadia_bottom_black_trousers.jpg", "Plain Trousers", "bottom"),
@@ -724,7 +792,7 @@ def test_wardiq_ml_pipeline_context_null_rerank_and_wus(app_factory) -> None:
         status_res = client.get("/api/status")
         assert status_res.status_code == 200
         status_json = status_res.json()
-        assert status_json["schema_version"] == 4
+        assert status_json["schema_version"] == LATEST_SCHEMA_VERSION
         cap_ids = {c["id"]: c["status"] for c in status_json["capabilities"]}
         assert cap_ids["m4_context"] == "connected_wardiq"
         assert cap_ids["m4_rerank"] == "connected_wardiq"
@@ -755,14 +823,18 @@ def test_prepared_wardrobe_fixture_replay() -> None:
 
 
 def test_upload_validation_rejects_oversized_unsupported_tiny_and_corrupt(app_factory) -> None:
-    """Regression: oversized (>8MB), unsupported formats (BMP/GIF), tiny dimensions, and corrupt bytes fail on preview and save."""
+    """Regression: oversized (>8MB), unsupported formats (BMP/GIF), tiny dimensions,
+    and corrupt bytes fail on preview and save.
+    """
     from app.config import MAX_UPLOAD_BYTES
 
     build, _db_path, _storage_dir = app_factory
     app = build()
 
     with TestClient(app) as client:
-        reg = _register_user(client, "Validator", "validator@example.com", "upload validation passphrase")
+        reg = _register_user(
+            client, "Validator", "validator@example.com", "upload validation passphrase"
+        )
         csrf = reg["csrf_token"]
 
         # 1. Oversized file (> 8 MB) rejected without full buffering
@@ -820,7 +892,9 @@ def test_upload_validation_rejects_oversized_unsupported_tiny_and_corrupt(app_fa
 
 
 def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
-    """Regression: reject whitespace-only names on PATCH/feedback and guard admin deletion when referenced in audit log."""
+    """Regression: reject whitespace-only names on PATCH/feedback and guard admin deletion when
+    referenced in audit log.
+    """
     build, db_path, _storage_dir = app_factory
     app = build()
 
@@ -845,12 +919,16 @@ def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
     )
 
     with TestClient(app) as user_client, TestClient(app) as admin_a:
-        reg = _register_user(user_client, "Member", "member-ws@example.com", "member whitespace passphrase")
+        reg = _register_user(
+            user_client, "Member", "member-ws@example.com", "member whitespace passphrase"
+        )
         csrf_u = reg["csrf_token"]
 
         # Blank account display name rejected
         assert (
-            user_client.patch("/api/account", json={"name": "   "}, headers=_csrf_headers(csrf_u)).status_code
+            user_client.patch(
+                "/api/account", json={"name": "   "}, headers=_csrf_headers(csrf_u)
+            ).status_code
             == 400
         )
 
@@ -873,13 +951,21 @@ def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
         ).json()
         user_client.post(
             "/api/wardrobe/items",
-            files={"file": ("b.jpg", _seed_photo_bytes("nadia_bottom_black_trousers.jpg"), "image/jpeg")},
+            files={
+                "file": (
+                    "b.jpg",
+                    _seed_photo_bytes("nadia_bottom_black_trousers.jpg"),
+                    "image/jpeg",
+                )
+            },
             data={"name": "Clean Trousers", "category": "bottom"},
             headers=_csrf_headers(csrf_u),
         )
         user_client.post(
             "/api/wardrobe/items",
-            files={"file": ("s.jpg", _seed_photo_bytes("nadia_shoe_white_sneakers.jpg"), "image/jpeg")},
+            files={
+                "file": ("s.jpg", _seed_photo_bytes("nadia_shoe_white_sneakers.jpg"), "image/jpeg")
+            },
             data={"name": "Clean Sneakers", "category": "footwear"},
             headers=_csrf_headers(csrf_u),
         )
@@ -896,7 +982,11 @@ def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
         recs = user_client.get("/api/recommendations?occasion=casual").json()
         saved = user_client.post(
             "/api/saved-outfits",
-            json={"outfit_id": recs["outfits"][0]["outfit_id"], "occasion": "casual", "name": "Look 1"},
+            json={
+                "outfit_id": recs["outfits"][0]["outfit_id"],
+                "occasion": "casual",
+                "name": "Look 1",
+            },
             headers=_csrf_headers(csrf_u),
         ).json()
         assert (
@@ -908,7 +998,8 @@ def test_whitespace_names_and_audited_admin_deletion_guard(app_factory) -> None:
             == 400
         )
 
-        # Admin A creates an audit log entry by disabling member, then tries deleting Admin A -> clean 400 (not 500)
+        # Admin A creates an audit log entry by disabling member, then tries deleting Admin A ->
+        # clean 400 (not 500)
         login_a = admin_a.post(
             "/api/auth/login",
             json={"email": "admina@wardiq.local", "password": "admin a passphrase 123"},
@@ -961,7 +1052,13 @@ def test_empty_upload_style_tags_yields_null_context_while_explicit_tag_scores(a
 
         bottom = client.post(
             "/api/wardrobe/items",
-            files={"file": ("bottom.jpg", _seed_photo_bytes("nadia_bottom_black_trousers.jpg"), "image/jpeg")},
+            files={
+                "file": (
+                    "bottom.jpg",
+                    _seed_photo_bytes("nadia_bottom_black_trousers.jpg"),
+                    "image/jpeg",
+                )
+            },
             data={"name": "Plain Black Trousers", "category": "bottom", "style_tags": ""},
             headers=_csrf_headers(csrf),
         )
@@ -970,7 +1067,13 @@ def test_empty_upload_style_tags_yields_null_context_while_explicit_tag_scores(a
 
         shoe = client.post(
             "/api/wardrobe/items",
-            files={"file": ("shoe.jpg", _seed_photo_bytes("nadia_shoe_black_loafers.jpg"), "image/jpeg")},
+            files={
+                "file": (
+                    "shoe.jpg",
+                    _seed_photo_bytes("nadia_shoe_black_loafers.jpg"),
+                    "image/jpeg",
+                )
+            },
             data={"name": "Plain Loafers", "category": "footwear"},
             headers=_csrf_headers(csrf),
         )
@@ -1012,7 +1115,9 @@ def test_empty_upload_style_tags_yields_null_context_while_explicit_tag_scores(a
         assert all(len(item["style_tags"]) > 0 for item in demo_items)
 
 
-def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(app_factory) -> None:
+def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(
+    app_factory,
+) -> None:
     """Verify expanded 12-13 item personas, deliberate gaps, and Studio-only More variety mode."""
     build, _db_path, _storage_dir = app_factory
     app = build()
@@ -1046,7 +1151,8 @@ def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(
             assert model_recs["display_mode"] == "model_rank"
             assert variety_recs["display_mode"] == "more_variety"
 
-            # Every outfit shown in More variety must be an existing valid candidate with untouched ML rank & score
+            # Every outfit shown in More variety must be an existing valid candidate with untouched
+            # ML rank & score
             full_pool = client.get(
                 f"/api/recommendations?occasion={def_occ}&limit=30&view_mode=model_rank"
             ).json()
@@ -1063,7 +1169,8 @@ def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(
                     assert outfit["scores"]["final"] == orig["scores"]["final"]
                     assert outfit["scores"]["compatibility"] == orig["scores"]["compatibility"]
 
-            # More variety must reduce or maintain Jaccard overlap and improve/maintain garment coverage
+            # More variety must reduce or maintain Jaccard overlap and improve/maintain garment
+            # coverage
             assert (
                 variety_recs["variety_metrics"]["avg_jaccard_overlap"]
                 <= model_recs["variety_metrics"]["avg_jaccard_overlap"]
@@ -1071,14 +1178,17 @@ def test_expanded_personas_more_variety_preserves_ml_scores_and_deliberate_gaps(
 
 
 def test_sample_gallery_endpoints_and_sole_owner_admin_server_side_role(app_factory) -> None:
-    """Verify curated sample-gallery endpoints pass real CLIP screening and registration never grants admin by email."""
+    """Verify curated sample-gallery endpoints pass real CLIP screening
+    and registration never grants admin by email.
+    """
     build, db_path, _storage_dir = app_factory
     app = build()
     with TestClient(app) as anon, TestClient(app) as owner:
         assert anon.get("/api/uploads/samples").status_code == 401
         assert anon.get("/api/uploads/samples/sample_wide_trousers/image").status_code == 401
 
-        # Registering with the intended owner's email MUST create an ordinary user (never auto-admin!)
+        # Registering with the intended owner's email MUST create an ordinary user (never
+        # auto-admin!)
         reg = owner.post(
             "/api/auth/register",
             json={
@@ -1092,7 +1202,8 @@ def test_sample_gallery_endpoints_and_sole_owner_admin_server_side_role(app_fact
         assert owner.get("/api/admin/users").status_code == 403
         csrf = reg.json()["csrf_token"]
 
-        # Sample gallery returns curated items and streams real JPEG bytes through normal inspect + save
+        # Sample gallery returns curated items and streams real JPEG bytes through normal inspect +
+        # save
         samples_res = owner.get("/api/uploads/samples")
         assert samples_res.status_code == 200
         samples = samples_res.json()
@@ -1129,8 +1240,11 @@ def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -
     build, _db_path, _storage_dir = app_factory
     app = build()
     with TestClient(app) as reg_client, TestClient(app) as demo_client:
-        # Pillar 4: Newly registered user starts with onboarding_completed=False and saves Style Quiz
-        reg = _register_user(reg_client, "Quiz User", "quiz@example.com", "quiz user passphrase 2026")
+        # Pillar 4: Newly registered user starts with onboarding_completed=False and saves Style
+        # Quiz
+        reg = _register_user(
+            reg_client, "Quiz User", "quiz@example.com", "quiz user passphrase 2026"
+        )
         assert reg["user"]["onboarding_completed"] is False
         reg_csrf = reg["csrf_token"]
 
@@ -1159,7 +1273,13 @@ def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -
         # Pillar 2a: Inspect returns heuristic name & style/season tag suggestions
         insp = demo_client.post(
             "/api/uploads/inspect",
-            files={"file": ("tailored_black_blazer.jpg", _seed_photo_bytes("layla_outer_black_blazer.jpg"), "image/jpeg")},
+            files={
+                "file": (
+                    "tailored_black_blazer.jpg",
+                    _seed_photo_bytes("layla_outer_black_blazer.jpg"),
+                    "image/jpeg",
+                )
+            },
             headers=_csrf_headers(demo_csrf),
         )
         assert insp.status_code == 200
@@ -1215,27 +1335,53 @@ def test_smart_features_today_wear_log_anchor_trip_and_onboarding(app_factory) -
         # Pillar 2b: Style This Piece (anchor_item_id filter + cross-user isolation)
         demo_items = demo_client.get("/api/wardrobe/items").json()
         dress_item = next(i for i in demo_items if i["category"] == "one_piece")
-        anchor_res = demo_client.get(f"/api/recommendations?occasion=evening&anchor_item_id={dress_item['id']}")
+        anchor_res = demo_client.get(
+            f"/api/recommendations?occasion=evening&anchor_item_id={dress_item['id']}"
+        )
         assert anchor_res.status_code == 200
         anchor_data = anchor_res.json()
         assert anchor_data["anchor_item_id"] == dress_item["id"]
         assert len(anchor_data["outfits"]) >= 1
-        assert all(any(p["id"] == dress_item["id"] for p in o["pieces"]) for o in anchor_data["outfits"])
+        assert all(
+            any(p["id"] == dress_item["id"] for p in o["pieces"]) for o in anchor_data["outfits"]
+        )
         # Smarter gap color advice present
         assert len(anchor_data["gap"]["recommended_colors"]) >= 1
         assert anchor_data["gap"]["pairing_insight"]
 
         # Another user cannot anchor on Layla's item
-        assert reg_client.get(f"/api/recommendations?anchor_item_id={dress_item['id']}").status_code == 404
+        assert (
+            reg_client.get(f"/api/recommendations?anchor_item_id={dress_item['id']}").status_code
+            == 404
+        )
 
-        # Pillar 3: Trip / Packing Capsule Planner
-        trip_res = demo_client.post(
+        # Pillar 3: Trip / Packing Capsule Planner (Layla has 3 dresses & 0 bottoms, so 4 days
+        # without laundry honestly returns 3/4 incomplete; enabling mid-trip laundry covers 4/4)
+        trip_no_laundry = demo_client.post(
             "/api/planner/trip",
             json={"days": 4, "occasions": ["evening", "smart_casual"], "weather": "cool"},
             headers=_csrf_headers(demo_csrf),
         )
+        assert trip_no_laundry.status_code == 200, trip_no_laundry.text
+        t_nl = trip_no_laundry.json()
+        assert t_nl["status"] == "incomplete"
+        assert t_nl["total_outfits_planned"] == 3
+        assert t_nl["uncovered_days"] == [4]
+
+        trip_res = demo_client.post(
+            "/api/planner/trip",
+            json={
+                "days": 4,
+                "occasions": ["evening", "smart_casual"],
+                "weather": "cool",
+                "laundry_available": True,
+                "laundry_after_day": 2,
+            },
+            headers=_csrf_headers(demo_csrf),
+        )
         assert trip_res.status_code == 200, trip_res.text
         trip = trip_res.json()
+        assert trip["status"] == "complete"
         assert trip["total_outfits_planned"] == 4
         assert trip["total_packing_items"] >= 2
         assert trip["reuse_ratio"] >= 1.0
@@ -1251,22 +1397,37 @@ def test_wear_dates_and_lifetime_statistics_are_not_truncated(app_factory) -> No
         headers = _csrf_headers(session["csrf_token"])
         items = client.get("/api/wardrobe/items").json()
         rec = client.get("/api/recommendations").json()["outfits"][0]
-        invalid = client.post("/api/wear-logs", json={
-            "outfit_id": rec["outfit_id"], "occasion": "smart_casual",
-            "worn_date": "2026-02-30garbage",
-        }, headers=headers)
+        invalid = client.post(
+            "/api/wear-logs",
+            json={
+                "outfit_id": rec["outfit_id"],
+                "occasion": "smart_casual",
+                "worn_date": "2026-02-30garbage",
+            },
+            headers=headers,
+        )
         assert invalid.status_code == 422
         db = StudioDatabase(db_path=db_path, auto_migrate=True)
         pieces = rec["pieces"]
         recent_ids = {p["id"] for p in pieces}
         old_item = next(item for item in items if item["id"] not in recent_ids)
-        db.create_wear_log(user_id=user_id, outfit_id="old_test_outfit",
-                           worn_date="2020-01-01", occasion="smart_casual",
-                           weather_condition=None, pieces=[old_item])
+        db.create_wear_log(
+            user_id=user_id,
+            outfit_id="old_test_outfit",
+            worn_date="2020-01-01",
+            occasion="smart_casual",
+            weather_condition=None,
+            pieces=[old_item],
+        )
         for _ in range(51):
-            db.create_wear_log(user_id=user_id, outfit_id=rec["outfit_id"],
-                               worn_date="2025-01-01", occasion="smart_casual",
-                               weather_condition=None, pieces=pieces)
+            db.create_wear_log(
+                user_id=user_id,
+                outfit_id=rec["outfit_id"],
+                worn_date="2025-01-01",
+                occasion="smart_casual",
+                weather_condition=None,
+                pieces=pieces,
+            )
         result = client.get("/api/wear-logs").json()
         assert len(result["logs"]) == 50
         assert result["total_logs"] == 52
@@ -1278,10 +1439,15 @@ def test_schema_three_upgrade_preserves_existing_login_and_preferences(app_facto
     build, db_path, _storage_dir = app_factory
     app = build()
     with TestClient(app) as client:
-        original = _register_user(client, "Existing Account", "upgrade@example.com", "upgrade passphrase 2026")
+        original = _register_user(
+            client, "Existing Account", "upgrade@example.com", "upgrade passphrase 2026"
+        )
         user_id = original["user"]["id"]
-        client.patch("/api/account", json={"style_preferences": ["minimalist"]},
-                     headers=_csrf_headers(original["csrf_token"]))
+        client.patch(
+            "/api/account",
+            json={"style_preferences": ["minimalist"]},
+            headers=_csrf_headers(original["csrf_token"]),
+        )
     db = StudioDatabase(db_path=db_path, auto_migrate=True)
     before = db.get_user_by_id(user_id)
     with sqlite3.connect(db_path) as conn:
@@ -1289,15 +1455,18 @@ def test_schema_three_upgrade_preserves_existing_login_and_preferences(app_facto
         conn.execute("ALTER TABLE users DROP COLUMN onboarding_completed")
         conn.execute("ALTER TABLE users DROP COLUMN avoided_colors_json")
         conn.execute("ALTER TABLE user_wardrobe_items DROP COLUMN season_tags_json")
-        conn.execute("DELETE FROM schema_migrations WHERE version = 4")
+        conn.execute("DELETE FROM schema_migrations WHERE version >= 4")
     assert get_schema_version(db_path) == 3
     upgraded = build()
-    assert get_schema_version(db_path) == 4
+    assert get_schema_version(db_path) == LATEST_SCHEMA_VERSION
     after = StudioDatabase(db_path=db_path).get_user_by_id(user_id)
     assert after["password_hash"] == before["password_hash"]
     assert after["style_preferences"] == ["minimalist"]
     assert after["onboarding_completed"] is True
     with TestClient(upgraded) as client:
-        res = client.post("/api/auth/login", json={"email": "upgrade@example.com", "password": "upgrade passphrase 2026"})
+        res = client.post(
+            "/api/auth/login",
+            json={"email": "upgrade@example.com", "password": "upgrade passphrase 2026"},
+        )
         assert res.status_code == 200
         assert res.json()["user"]["id"] == user_id
